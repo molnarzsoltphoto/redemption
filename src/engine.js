@@ -16,6 +16,7 @@ function resolveV(x,v){
   return x;
 }
 const RCACHE={};
+function pv(S,cid){const d=S&&S.prev&&S.prev[cid];return(d&&d.v)||'a'}
 function setCase(id,variant){
   const raw=CASES[id];const v=raw.variants?(variant||raw.variants[0]):'_';
   CASE=RCACHE[id+'|'+v]||(RCACHE[id+'|'+v]=raw.variants?resolveV(raw,v):raw);P=CASE.people;L=CASE.locs;E=CASE.ev;ORDER=CASE.order||Object.keys(CASE.suspects);
@@ -35,6 +36,7 @@ function fresh(cid,force){
   STAFF.forEach(id=>{s.staff[id]={busy:0,load:0};s.loy[id]=ps&&ps.loy&&ps.loy[id]!=null?ps.loy[id]:60});
   if(ps&&ps.f){PERSIST.forEach(k=>{if(ps.f[k])s.f[k]=1});Object.keys(ps.f).forEach(k=>{if(k.startsWith('sms_'))s.f[k]=1})}
   s.rel=ps&&ps.rel?Object.assign({},ps.rel):{};smsInit(s);
+  if(CASE.prep)CASE.prep(s);
   return s;
 }
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
@@ -1048,7 +1050,7 @@ function handle(a){
     case'import':{try{const v=JSON.parse(decodeURIComponent(escape(atob($('#imp').value.trim()))));if(v&&v.t){S=v;S.case=S.case||'c1';setCase(S.case,S.variant);upgrade();S.tab=null;render();note('Mentés betöltve.')}}catch(e){note('Ez nem érvényes mentéskód.','bad')}break}
   }
 }
-function upgrade(){if(!S.seenEv){S.seenEv={};Object.keys(S.ev||{}).forEach(k=>S.seenEv[k]=1)}S.loy=S.loy||{};STAFF.forEach(id=>{if(S.loy[id]==null)S.loy[id]=60});S.notes=S.notes||[];S.verd=S.verd||{};S.view=S.view||'loc';S.prev=S.prev||meta().done;smsInit(S);S.phone=null}
+function upgrade(){if(!S.seenEv){S.seenEv={};Object.keys(S.ev||{}).forEach(k=>S.seenEv[k]=1)}S.loy=S.loy||{};STAFF.forEach(id=>{if(S.loy[id]==null)S.loy[id]=60});S.notes=S.notes||[];S.verd=S.verd||{};S.view=S.view||'loc';S.prev=S.prev||meta().done;smsInit(S);S.phone=null;if(CASE.prep)CASE.prep(S)}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b||b.disabled)return;e.preventDefault();handle(b.dataset.a)});
 document.addEventListener('toggle',e=>{const d=e.target;if(d.dataset&&d.dataset.ui&&S){(S.ui=S.ui||{})[d.dataset.ui]=d.open;save()}},true);
 document.addEventListener('keydown',e=>{
