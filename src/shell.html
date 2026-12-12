@@ -222,12 +222,60 @@ button.person{display:flex;gap:14px;align-items:center;text-align:left}
 .sch{display:flex;gap:10px;align-items:center;margin-bottom:6px}
 .mug{overflow:hidden;padding:0}
 .fin{text-align:center;letter-spacing:.4em;text-transform:uppercase;margin-top:28px;color:#6b5a44;font-weight:600}
+/* telefon */
+.cash{display:flex;align-items:center;gap:14px;justify-content:flex-end}
+.phb{position:relative;width:44px;height:44px;border-radius:14px;border:1px solid var(--line2);background:rgba(255,255,255,.06);color:var(--ink);display:grid;place-items:center;flex:none}
+.phb:hover{background:rgba(255,255,255,.12)}
+.phb em{position:absolute;top:-6px;right:-6px;min-width:19px;height:19px;padding:0 5px;border-radius:10px;background:var(--red);color:#fff;font:700 11px/19px var(--ui);font-style:normal;box-shadow:0 0 0 2px #0c1014,0 0 12px var(--glow);animation:ping2 1.6s ease-in-out infinite}
+@keyframes ping2{50%{transform:scale(1.12)}}
+#phone{position:fixed;inset:0;z-index:18}
+#phone[hidden]{display:none}
+.phbg{position:absolute;inset:0;background:rgba(3,5,7,.35)}
+.ph{position:absolute;right:max(16px,2vw);top:88px;bottom:16px;width:min(390px,calc(100vw - 32px));max-height:780px;display:flex;flex-direction:column;background:linear-gradient(180deg,#13181d,#0c1014);border:1px solid var(--line2);border-radius:36px;box-shadow:0 30px 80px rgba(0,0,0,.7),inset 0 0 0 6px #05070a;overflow:hidden;font-family:var(--ui)}
+@keyframes phin{from{opacity:0;transform:translateY(20px) scale(.97)}}
+.phst{display:flex;justify-content:space-between;padding:14px 26px 4px;font:600 13px var(--ui);color:#cfd5d8}
+.phst span:last-child{color:#ff9d93}
+.phhd{display:flex;align-items:center;gap:10px;padding:8px 14px 12px 20px;border-bottom:1px solid var(--line)}
+.phhd>b{flex:1;font:800 26px var(--cond)}
+.phhd.th{padding-left:10px}.phhd.th>div{flex:1}.phhd.th b{display:block;font-size:16px;font-weight:700}.phhd.th span{font-size:12.5px;color:var(--mut)}
+.phx{width:40px;height:40px;border-radius:50%;border:0;background:rgba(255,255,255,.06);font-size:22px;line-height:1;color:var(--ink);flex:none}
+.phx:hover{background:rgba(255,255,255,.12)}
+.sil.phav{width:40px;height:40px;border-radius:50%;flex:none;border:0}
+.phl{flex:1;overflow:auto;padding:6px 8px}
+.phc{width:100%;display:flex;align-items:center;gap:12px;text-align:left;background:none;border:0;border-radius:16px;padding:10px 12px}
+.phc:hover{background:rgba(255,255,255,.05)}
+.phc>div{flex:1}.phc b{display:block;font-size:15px;font-weight:600}.phc span{display:block;font-size:13px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.phc.new b{color:#fff}.phc.new span{color:#d5dadd}
+.phc i{font-style:normal;font-size:12px;color:var(--mut);display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+.phc em{font-style:normal;background:var(--red);color:#fff;border-radius:10px;min-width:19px;padding:0 6px;font:700 11px/19px var(--ui);text-align:center}
+.phn{font-size:12px;color:var(--mut);padding:10px 22px 18px;margin:0;border-top:1px solid var(--line)}
+.phm{flex:1;overflow:auto;padding:14px 14px 8px;display:flex;flex-direction:column;gap:6px}
+.bb{max-width:80%;padding:9px 13px;border-radius:18px;font:14.5px/1.45 var(--ui);position:relative}
+.bb time{display:block;font-size:10.5px;opacity:.6;margin-top:3px;text-align:right}
+.bb.they{align-self:flex-start;background:#232a31;border-bottom-left-radius:6px}
+.bb.me{align-self:flex-end;background:linear-gradient(180deg,#e2463a,#bf3226);color:#fff;border-bottom-right-radius:6px}
+.bb.typing{display:flex;gap:4px;padding:12px 14px}.bb.typing i{width:7px;height:7px;border-radius:50%;background:#8b959b;animation:dots 1.2s infinite}.bb.typing i:nth-child(2){animation-delay:.2s}.bb.typing i:nth-child(3){animation-delay:.4s}
+@keyframes dots{50%{opacity:.25;transform:translateY(-3px)}}
+.phe{color:var(--mut);font-size:13.5px;text-align:center;margin:18px 0}
+.phin{border-top:1px solid var(--line);padding:10px 12px 16px;background:rgba(0,0,0,.25)}
+.sugs{display:flex;flex-direction:column;gap:6px;max-height:34vh;overflow:auto}
+.sug{text-align:left;background:rgba(255,255,255,.06);border:1px solid var(--line2);border-radius:16px;padding:10px 14px;font:500 14px var(--ui);min-height:44px}
+.sug:hover{background:rgba(255,255,255,.11);border-color:rgba(255,255,255,.28)}
+.sug.rep{border-color:rgba(226,70,58,.5)}
+.phw{width:100%;margin-bottom:8px;background:none;border:1px dashed var(--line2);border-radius:14px;padding:9px;font:500 13.5px var(--ui);color:#cfd5d8}
+.phwarn{color:#ff9d93;font-size:12.5px;margin:0 4px 8px}
+@media(max-width:600px){.ph{inset:0;width:auto;max-height:none;border-radius:0;box-shadow:none}.cash{gap:10px}}
+@media(prefers-reduced-motion:reduce){.ph,.phb em,.bb.typing i{animation:none}}
+.sil{background:#1a1e22}
+body:has(#phone:not([hidden])) #toasts{bottom:auto;top:12px}
+
 </style>
 </head>
 <body>
 <header id="hud"></header>
 <main id="game"><section class="mapwrap"><svg id="map" viewBox="0 0 1000 700" preserveAspectRatio="xMidYMid meet" aria-label="A város térképe"></svg></section><aside id="panel"></aside></main>
 <div id="modal" hidden><div class="mbox" role="dialog" aria-modal="true"><div class="mbody"></div><div class="mbtns"></div></div></div>
+<div id="phone" hidden></div>
 <div id="toasts" aria-live="polite"></div>
 <script>
 /*CASES*/

@@ -33,7 +33,8 @@ function fresh(cid,force){
     ev:{},seenEv:{},hints:[],f:{},docs:{},done:{},hs:{},tr:{},staff:{},loy:{},pending:[],board:{},verd:{},rejects:0,ended:null,log:[],fired:{},notes:[],
     view:'loc',tab:null,doc:null,sel:[],day:0,visited:{},prev:m.done||{}};
   STAFF.forEach(id=>{s.staff[id]={busy:0,load:0};s.loy[id]=ps&&ps.loy&&ps.loy[id]!=null?ps.loy[id]:60});
-  if(ps&&ps.f)PERSIST.forEach(k=>{if(ps.f[k])s.f[k]=1});
+  if(ps&&ps.f){PERSIST.forEach(k=>{if(ps.f[k])s.f[k]=1});Object.keys(ps.f).forEach(k=>{if(k.startsWith('sms_'))s.f[k]=1})}
+  s.rel=ps&&ps.rel?Object.assign({},ps.rel):{};smsInit(s);
   return s;
 }
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
@@ -65,7 +66,7 @@ function advance(m,sleepRate){
     S.crave=clamp(S.crave+(S.alc<15?3.5:-5)/60*dt);
     const d=Math.floor((S.t-360)/1440);
     if(d>S.day){S.day=d;STAFF.forEach(id=>S.staff[id].load=0)}
-    checkPending();checkTimed();
+    checkPending();checkTimed();checkSms();
   }
   if(S.skip&&!S.ended){const k=S.skip;S.skip=0;advance(k,.12)}
   if(!sleepRate&&S.fat>=100&&!S.ended)collapse();
@@ -146,7 +147,7 @@ function checkTimed(){
 function fireT(x){
   if(x.f)[].concat(x.f).forEach(setF);if(x.money)S.money+=x.money;if(x.pat)S.pat+=x.pat;
   if(x.ev)[].concat(x.ev).forEach(addEv);if(x.doc)addDoc(x.doc);
-  if(x.x)note(typeof x.x==='function'?x.x(S):x.x,'msg');
+  if(x.x){const tx=typeof x.x==='function'?x.x(S):x.x;note(tx,'msg');smsMirror(tx)}
   if(x.front)front(typeof x.front==='function'?x.front(S):x.front);
   if(x.modal)queue(typeof x.modal==='function'?x.modal(S):x.modal);
   if(x.go){S.loc=x.go;S.view='loc';S.tab=null}
@@ -387,11 +388,13 @@ function finish(k,s){
   m.endings=m.endings||{};const el=(m.endings[S.case]=m.endings[S.case]||[]);
   const elabel=title+(Object.keys(S.verd).length?' — vád: '+[...new Set(Object.values(S.verd).map(x=>CASE.suspects[x.s].short))].join(', '):'')+(CASE.endLabel?' · '+CASE.endLabel(S):'');
   if(!el.some(x=>x.k===ekey))el.push({k:ekey,l:elabel});
-  m.persist={money:S.money,loy:S.loy,f:Object.fromEntries(PERSIST.filter(x=>S.f[x]).map(x=>[x,1]))};
-  saveMeta(m);save();
+  m.drinks=m.drinks||{};m.drinks[S.case]=S.drinks||0;
+  m.persist={money:S.money,loy:S.loy,rel:S.rel,f:Object.fromEntries(PERSIST.filter(x=>S.f[x]).concat(Object.keys(S.f).filter(x=>x.startsWith('sms_'))).map(x=>[x,1]))};
   const idx=CASE_IDS.indexOf(S.case),next=CASE_IDS[idx+1];
+  if(!next)m.epilog=epilogue2(m);
+  saveMeta(m);save();
   modal(`<h2>${title}</h2>${body}<div class="grade"><b>${gr.g}</b><div><p>Értékelés: ${gr.sc}/100</p><p class="mut">${Math.floor(h/24)} nap ${h%24} óra · ${nEv()} bizonyíték${gr.lines.length?' · '+gr.lines.join(' · '):''}</p></div></div>`,
-    (next?[[`Következő ügy: ${CASES[next].title}`,'startcase:'+next]]:[]).concat([['Ügyek','title'],['Bezár','close']]));
+    (next?[[`Következő ügy: ${CASES[next].title}`,'startcase:'+next]]:[['Két évvel később','epilog']]).concat([['Ügyek','title'],['Bezár','close']]));
   render();
 }
 
@@ -403,6 +406,251 @@ function modal(html,btns){
 }
 function closeModal(){$('#modal').hidden=true;if(Q.length)nextModal();render()}
 
+// ---------- telefon, SMS ----------
+const REL0={lili:45,apa:55,nora:55,detti:50,laci:65};
+const cIdx=()=>CASE_IDS.indexOf(S.case);
+const pk=a=>a[Math.floor(Math.random()*a.length)];
+const rv=k=>(S.rel&&S.rel[k]!=null?S.rel[k]:REL0[k]);
+const goneP=id=>!!(P[id]&&P[id].gone&&reqOk([P[id].gone]));
+function bossId(){const i=cIdx();if(P.szep&&i>=3)return'szep';if(P.varga&&!has('varga_halott')&&i<=3&&!/nyugalmazott/.test(P.varga.r||''))return'varga';return P.szep?'szep':null}
+const CONTACTS=[
+  {id:'lili',n:()=>'Lili',p:()=>P.lili,ok:()=>!!P.lili,sub:()=>'a lányod'},
+  {id:'apa',n:()=>'Apa',p:()=>P.apa||P.apa2,ok:()=>!!(P.apa||P.apa2)&&!has('apa_halal'),sub:()=>'Platán Idősotthon'},
+  {id:'detti',n:()=>cIdx()>=3?'Detti':'Dr. Kerekes Bernadett',p:()=>P.anna||P.anna_korhaz||P.anna_korhaz6||P.anna_korhaz7||P.anna_korhaz8,ok:()=>!!(P.anna||P.anna_korhaz)&&(cIdx()>=3||has('anna_szam')||has('anna_tanacs')||has('anna_egyutt')||has('met_anna')),sub:()=>'traumatológus'},
+  {id:'nora',n:()=>'Nóra',p:()=>P.nora,ok:()=>!!P.nora,sub:()=>'régi ismerős'},
+  {id:'laci',n:()=>'Laci',p:()=>P.laci,ok:()=>!!P.laci&&!goneP('laci'),sub:()=>'a Hordó'},
+  {id:'boss',n:()=>{const b=bossId();return b?P[b].n:''},p:()=>P[bossId()],ok:()=>!!bossId()&&!goneP(bossId()),sub:()=>P[bossId()].r},
+  ...['bence','kata','bodnar','halasz','keleti','feher'].map(id=>({id,staff:1,n:()=>P[id].n,p:()=>P[id],ok:()=>!!P[id]&&!goneP(id),sub:()=>P[id].r}))
+];
+const ct=id=>CONTACTS.find(c=>c.id===id);
+const STV={
+  bence:{off:'Most nem vagyok bent, főhadnagy úr, de holnap reggel első dolgom lesz!',cold:'Igen, főhadnagy úr. Nincs semmi.',tip:'Főhadnagy úr, gondolkodtam:',none:'Kétszer átnéztem mindent. Szerintem a következő nyomra várunk.',thanks:'Köszönöm! Ezt elmentem. Komolyan.',rest:'Megpróbálom. De ha hív, jövök.'},
+  kata:{off:'Nem vagyok szolgálatban. Holnap.',cold:'Nincs.',tip:'Egy dolog:',none:'Semmi. Ha lesz, szólok.',thanks:'Ok.',rest:'Te is.'},
+  bodnar:{off:'Főnök, horgászom. Holnap.',cold:'Ha lenne, szólnék. Talán.',tip:'Hallottam valamit a fiúktól:',none:'Csend van, főnök. Gyanúsan nagy.',thanks:'Na ne. Ebből sör lesz, főnök.',rest:'Időben? Én? Jó vicc.'},
+  halasz:{off:'A labor zárva. Holnap hétkor.',cold:'Az eredményeket a rendszerben találja.',tip:'Egy apróság a nyomokból:',none:'Nincs új eredmény. A gép lassú, én nem.',thanks:'Köszönöm. Ritkán hallom.',rest:'Megyek. Omegát hallgatok, és nem gondolok hullákra.'},
+  keleti:{off:'A halottak megvárnak, Dénes. Holnap.',cold:'Írásban kapod, ahogy kell.',tip:'Figyelj ide:',none:'A test elmondott mindent, amit tudott. A többi a te dolgod.',thanks:'Apád ezt sosem írta le. Jó, hogy te igen.',rest:'Én mindig időben megyek haza. Te vagy az, aki nem.'},
+  feher:{off:'Most nem vagyok bent. Holnap.',cold:'Erről majd a heti megbeszélésen.',tip:'Egy gondolat a tettes fejéből:',none:'Még nem látom a mintát. Te látod?',thanks:'Köszönöm. És maga hogy van? Ez nem udvariassági kérdés.',rest:'Megyek. Maga is? Ez sem udvariassági kérdés.'}
+};
+const DRUNK={
+  lili:['Apa, részeg vagy. Holnap beszélünk. Ha emlékszel.',{rel:{lili:-8}}],
+  apa:['<i>A nővér:</i> Nem olvastam fel neki. Azt hiszem, jobb így.',{rel:{apa:-2}}],
+  detti:['Igyál meg egy pohár vizet, és feküdj le. Ezt holnap elfelejtjük. Egyszer.',{rel:{detti:-7}}],
+  nora:['Ne így gyere. Így ne.',{rel:{nora:-4}}],
+  laci:['Ezt a pultnál mondd, ne telefonon. Vagy inkább sehol.',{rel:{laci:-1}}],
+  boss:['Holnap reggel nyolckor az irodámban, Mátrai. Józanon.',{pat:-10}],
+  _staff:['Főhadnagy úr… jól van? Hívjak valakit?',null]
+};
+const SMSD={
+  lili:{
+    out:[
+      {id:'hogy',l:'Szia. Hogy vagy?',once:'day',eff:{rel:{lili:3},crave:-6},r:()=>rv('lili')>=65?pk(['Jól. Négy órát gyakoroltam, fáj a csuklóm. Te ettél ma?','Fáradt vagyok, de jó fáradt. Neked milyen napod volt? Igazat írj.','Megvagyok. Örülök, hogy írtál.']):rv('lili')>=40?pk(['Megvagyok.','Ok. Te?','Gyakorolok. Mi az?']):pk(['Most jut eszedbe?','Jól. Anya szerint nem kéne válaszolnom.','…'])},
+      {id:'zene',l:'Mit gyakorolsz mostanában?',once:'case',eff:{rel:{lili:4},f:'sms_lili_zene'},r:()=>pk(['Bach, a Goldberg 25. variációját. Mindenki azt mondja, az a legszomorúbb. Szerintem csak lassú.','Liszt, Vallée d’Obermann. Ha egyszer eljössz, eljátszom. Nem fogod szeretni, túl hosszú.','Chopin-noktürn. A tanárom szerint túl sok benne az érzelem. Szerintem pont annyi.'])},
+      {id:'vacsora',l:'Eljössz velem vacsorázni a héten?',once:'case',eff:{rel:{lili:4},f:'sms_lili_vacsora'},r:()=>rv('lili')>=55?'Csütörtökön. De józanon jössz, és nem a Hordóba megyünk.':'Majd meglátom. Anya szerint úgyis lemondod.'},
+      {id:'bocs',l:'Ne haragudj, hogy megint nem hívtalak.',once:'case',cond:()=>rv('lili')<75,eff:{rel:{lili:6},f:'sms_lili_bocsanat'},r:()=>rv('lili')>=45?'Tudom, apa. Mindig tudom. Akkor hívj most.':'Nem haragszom. Már nem.'},
+      {id:'buszke',l:'Büszke vagyok rád. Csak hogy tudd.',once:'case',cond:()=>cIdx()>=2,eff:{rel:{lili:5},f:'sms_lili_buszke'},r:()=>'Ezt még sosem írtad le. Elmentem.'},
+      {id:'jo',l:'Jó éjszakát, kicsim.',once:'day',cond:()=>{const h=hourOf(S.t);return h>=21||h<2},eff:{rel:{lili:2},crave:-4},r:()=>rv('lili')>=60?'Jó éjt, apa. Ne igyál.':'Jó éjt.'}
+    ],
+    inc:[
+      {id:'i1',day:0,at:20*60+10,dl:240,x:()=>pk(['Apa, ott vagy? Anya kérdezi, hogy hétvégén jössz-e.','Láttalak a hírekben. Fáradtnak tűntél. Jól vagy?','Holnap fontos órám van. Csak szólok.']),
+        opts:[{l:'Ott leszek. Ígérem.',eff:{rel:{lili:5},f:'sms_lili_igeret'},r:()=>'Ne ígérd. Csak gyere.'},{l:'Most ügyem van, kicsim. Holnap hívlak.',eff:{rel:{lili:-2}},r:()=>'Mindig ügyed van. De oké.'},{l:'Ne aggódj miattam.',eff:{rel:{lili:1}},r:()=>'Késő. Már aggódom.'}],
+        miss:{eff:{rel:{lili:-5},f:'sms_lili_nemvalasz'},x:'Látom, hogy olvastad.'}},
+      {id:'i2',day:2,at:22*60+30,dl:180,x:()=>pk(['Nem tudok aludni. Te sem, ugye?','Ma eszembe jutott, ahogy a Szigeten biciklizni tanítottál. Mindig elengedtél, aztán futottál utánam.','Nagypapáról álmodtam. Nevetett.']),
+        opts:[{l:'Nem. Mesélj valamit.',eff:{rel:{lili:6},crave:-12,f:'sms_lili_ejjel'},r:()=>'Hosszan ír: a tanáráról, egy fiúról, akit nem érdemes megemlíteni, egy darabról, amit egyszer el akar játszani neked. Fél egykor jön az utolsó: „Jó éjt, apa. Te is aludj.”'},{l:'Aludj, kicsim. Holnap beszélünk.',eff:{rel:{lili:2}},r:()=>'Oké. Holnap.'},{l:'Most dolgozom.',eff:{rel:{lili:-4}},r:()=>'Persze.'}],
+        miss:{eff:{rel:{lili:-3}}}}
+    ]
+  },
+  apa:{
+    out:[
+      {id:'hogy',l:'Szia, apa. Hogy vagy ma?',once:'day',eff:{rel:{apa:3},crave:-4},r:()=>hourOf(S.t)<12?pk(['Jól, fiam. Ki ez? Ja, Dénes. A kertben voltam. Itt nincs is kert.','Megvagyok. A nővérke szép. Anyádnak ne mondd meg.','Dénes. Esik nálatok is?']):'<i>Az otthon nővére válaszol:</i> Jó napot, főhadnagy úr. Az édesapja ma délután zavart, de evett. Ha jönni akar, délelőtt jobb.'},
+      {id:'komp',l:'Emlékszel még a régi kompra? A Révészre?',once:'case',cond:()=>cIdx()===0,eff:{rel:{apa:2},f:'sms_apa_revesz'},r:()=>'Ne kérdezz a kompról. Rossz víz az. Mindig rossz víz volt.'},
+      {id:'szeret',l:'Szeretlek, apa.',once:'case',eff:{rel:{apa:6},f:'sms_apa_szeret'},r:()=>'<i>Két órával később, a nővér telefonjáról:</i> Felolvastam neki. Sokáig nézte a kijelzőt. Azt mondta: „Tudom. Mondja meg neki, hogy tudom.”',d:120},
+      {id:'megyek',l:'Holnap délelőtt bemegyek hozzád.',once:'case',eff:{rel:{apa:4},f:'sms_apa_igeret'},r:()=>'<i>A nővér:</i> Reggel szólok neki. Lehet, hogy elfelejti. De örülni fog.'}
+    ],
+    inc:[{id:'i1',day:1,at:15*60,dl:300,x:'<i>Platán Idősotthon, ügyeletes nővér:</i> Jó napot. Az édesapja ma háromszor kérdezte, hol van Dénes. Ma jó napja van.',
+      opts:[{l:'Mondja meg neki, hogy holnap megyek.',eff:{rel:{apa:4},f:'sms_apa_igeret'},r:()=>'Megmondom. Mosolygott.'},{l:'Most nem tudok. Köszönöm, hogy szólt.',eff:{rel:{apa:-2}},r:()=>'Értem. Holnap már lehet, hogy nem kérdezi.'}],
+      miss:{eff:{rel:{apa:-3}}}}]
+  },
+  detti:{
+    out:[
+      {id:'evett',l:'Ettél ma valamit?',once:'day',eff:{rel:{detti:3}},r:()=>pk(['Egy szendvicset, négy órája, állva. Te?','Kávét. Az is étel, nem?','Igen, anyu. Ma két műtét és egy kés a combban. Neked milyen napod volt?'])},
+      {id:'nehez',l:'Nehéz napom volt.',once:'day',eff:{rel:{detti:4},crave:-10},r:()=>rv('detti')>=55?'Akkor ne a Hordóba menj. Gyere ide. Nem kell beszélni.':'Mindenkinek az. Igyál vizet, és aludj. Komolyan.'},
+      {id:'hiany',l:'Hiányzol.',once:'case',cond:()=>rv('detti')>=50||has('anna_egyutt'),eff:{rel:{detti:6},f:'sms_detti_hianyzol'},r:()=>pk(['Tudom. Te is. Ez a baj, Mátrai.','Akkor gyere haza időben.','Ezt józanon írtad? Mert akkor elmentem.'])},
+      {id:'bocs',l:'Ne haragudj a tegnapiért.',once:'case',eff:{rel:{detti:4},f:'sms_detti_bocsanat'},r:()=>'Nem haragszom. Fáradt vagyok. Az más.'},
+      {id:'orvos',l:'Kérdezhetek valamit orvosként?',once:'day',eff:{rel:{detti:1}},r:()=>{const h=takeHint();return h?'Kérdezhetsz. De én csak a sebeket értem, a gyilkosokat nem. Szerintem ezt nézd meg: '+h:'Most nincs mit mondanom, ami segítene. Aludj egyet, holnap tisztábban látod.'}}
+    ],
+    inc:[{id:'i1',day:1,at:21*60+40,dl:240,x:()=>pk(['Ügyelet vége. Élsz?','Ma behoztak egy rendőrt. Nem te voltál. Azért kétszer megnéztem.','Hazaértél?']),
+      opts:[{l:'Élek. Most indulok haza.',eff:{rel:{detti:5},crave:-8,f:'sms_detti_haza'},r:()=>'Hagyok égve egy villanyt.'},{l:'Még bent vagyok. Ne várj meg.',eff:{rel:{detti:-1}},r:()=>'Nem vártalak. Csak kérdeztem.'},{l:'A Hordóban vagyok.',eff:{rel:{detti:-5},crave:8},r:()=>'Értem.'}],
+      miss:{eff:{rel:{detti:-4}},x:'Oké. Akkor nem.'}}]
+  },
+  nora:{
+    out:[
+      {id:'ebren',l:'Ébren vagy?',once:'day',cond:()=>{const h=hourOf(S.t);return h>=21||h<4},eff:{rel:{nora:3},crave:-8,f:'sms_nora_ejjel'},r:()=>pk(['Mindig. Gyere, ha akarsz. De ne részegen.','Igen. A villamost hallgatom. Gyere, vagy ne. Mindkettő jó.','Ébren. Hozz cigit.'])},
+      {id:'koszi',l:'Köszönöm, hogy meghallgattál a múltkor.',once:'case',eff:{rel:{nora:4}},r:()=>'Nem hallgattalak meg. Te nem beszéltél, én meg hagytam. Az más.'},
+      {id:'vigyazz',l:'Vigyázz magadra. Komolyan.',once:'case',eff:{rel:{nora:3},f:'sms_nora_vigyazz'},r:()=>'Ezt én szoktam mondani neked, Dénes.'},
+      {id:'szeged',l:'Elmentél volna Szegedre, ha megkérlek, hogy maradj?',once:'case',cond:()=>cIdx()>=2,eff:{rel:{nora:2},f:'sms_nora_szeged'},r:()=>'Te sosem kérsz semmit. Ezért szeretnek a nők. És ezért mennek el.'}
+    ]
+  },
+  laci:{
+    out:[
+      {id:'hallott',l:'Hallottál valamit?',once:'day',eff:{rel:{laci:1}},r:()=>{const h=takeHint();return h?'Itt mindenki beszél, csak nem nekem. De ezt hallottam: '+h:'Semmit, amit ne tudnál. Gyere be, akkor talán te is hallasz valamit.'}},
+      {id:'hely',l:'Tarts nekem egy helyet.',once:'day',eff:{crave:12,rel:{laci:1}},r:()=>'A sarokasztal a tiéd. Mint mindig.'},
+      {id:'nem',l:'Ma nem megyek be.',once:'day',eff:{crave:-6,rel:{laci:1},f:'sms_laci_nem'},r:()=>pk(['Jól teszed. Pista bácsi majd iszik helyetted.','Ezt szeretem hallani. Az üzletnek rossz, neked jó.','Rendben. A pohár megvár. Remélem, sokáig.'])},
+      {id:'apa',l:'Milyen volt apám, amikor még ide járt?',once:'case',eff:{rel:{laci:3},f:'sms_laci_apa'},r:()=>'Csendes. Egy fröccs, egy újság. Ha valaki hangos lett, elég volt ránéznie. Te ugyanígy nézel. Csak te nem mész haza utána.'}
+    ],
+    inc:[{id:'i1',day:1,at:21*60+30,dl:180,x:'Pista bácsi kérdezi, merre vagy. Az asztalod üres.',
+      opts:[{l:'Ma nem megyek.',eff:{crave:-6,f:'sms_laci_nem'},r:()=>'Megmondom neki. Örülni fog. Én is.'},{l:'Fél óra, és ott vagyok.',eff:{crave:15},r:()=>'Kitöltöm.'}],miss:{eff:{}}}]
+  },
+  boss:{
+    out:[
+      {id:'jel',l:()=>nEv()>=6?`Jelentés: ${nEv()} bizonyíték, megvan az irány.`:'Jelentés: haladunk.',once:'day',eff:()=>({pat:nEv()>=6?5:-3}),r:()=>nEv()>=6?'Rendben. Ne álljon meg.':'A „haladunk” nem bizonyíték, Mátrai.'},
+      {id:'nap',l:'Kérek még egy napot.',once:'case',eff:{pat:-4,f:'sms_fonok_halasztas'},r:()=>'Egyet. Nem kettőt.'},
+      {id:'koszi',l:'Köszönöm a bizalmat.',once:'case',cond:()=>S.pat>=60,eff:{pat:3},r:()=>'Ne köszönje. Hozzon eredményt.'}
+    ],
+    inc:[{id:'i1',day:1,at:9*60+20,dl:180,x:'Délre kérek egy összefoglalót. Rövidet.',
+      opts:[{l:'Délre ott lesz.',eff:()=>({pat:nEv()>=4?4:-2}),r:()=>nEv()>=4?'Láttam. Ez már valami.':'Ez kevés volt, Mátrai. Ennél többet várok.'},{l:'Még nincs mit összefoglalni.',eff:{pat:-4},r:()=>'Akkor legyen. Holnap reggelre.'}],
+      miss:{eff:{pat:-6},x:'Dél elmúlt. Nem kaptam semmit.'}}]
+  },
+  _staff:{
+    out:[
+      {id:'uj',l:'Van valami új?',once:'day',eff:{},r:cid=>{const st=staffState(cid),v=STV[cid];if(st.k==='off')return v.off;if((S.loy[cid]||60)<40)return v.cold;const h=takeHint();return h?v.tip+' '+h:v.none}},
+      {id:'koszi',l:'Köszönöm a mai munkát.',once:'case',eff:cid=>({loy:{[cid]:5}}),r:cid=>STV[cid].thanks},
+      {id:'pihen',l:'Menj haza időben ma. Megérdemled.',once:'case',eff:cid=>({loy:{[cid]:3}}),r:cid=>STV[cid].rest}
+    ]
+  },
+  bence:{inc:[{id:'i1',day:0,at:22*60+10,dl:240,x:'Főhadnagy úr, holnap mivel kezdjek?',
+    opts:[{l:'A szomszédokkal. Mindegyikkel.',eff:{loy:{bence:3}},r:()=>'Igenis! Hétkor kezdek.'},{l:'Aludj, Bence.',eff:{loy:{bence:1}},r:()=>'Igenis. Ön is, főhadnagy úr.'}],miss:{eff:{loy:{bence:-2}}}}]},
+  feher:{inc:[{id:'i1',day:2,at:19*60,dl:300,x:'Hogy alszik mostanában, főhadnagy?',
+    opts:[{l:'Sehogy.',eff:{loy:{feher:3},crave:-5,f:'sms_feher_oszinte'},r:()=>'Köszönöm, hogy őszinte. Ez az első lépés, tudja.'},{l:'Jól.',eff:{},r:()=>'Értem. Ha egyszer nem jól, írjon.'}],miss:{eff:{}}}]}
+};
+const defOf=id=>{const c=ct(id);return SMSD[id]||null};
+function outOf(id){const c=ct(id);return(c.staff?SMSD._staff.out:(SMSD[id]&&SMSD[id].out))||[]}
+function incOf(id){return(SMSD[id]&&SMSD[id].inc)||[]}
+const callf=(v,id)=>typeof v==='function'?v(id):v;
+function smsInit(s){s.sms=s.sms||{th:{},un:{},used:{},pend:[],ask:{}};s.rel=Object.assign({},REL0,s.rel||{})}
+function smsPush(id,me,x){const s=S.sms;(s.th[id]=s.th[id]||[]).push({m:me?1:0,t:S.t,x});if(!me&&S.phone!==id)s.un[id]=(s.un[id]||0)+1}
+function smsIn(id,x){const c=ct(id);smsPush(id,0,x);note(`<b>SMS, ${esc(c?c.n():id)}:</b> ${x}`,'msg')}
+function smsMirror(txt){
+  const m=/^<b>SMS, ([^:<]+):<\/b>\s*([\s\S]*)$/.exec(txt||'');if(!m||!S.sms)return;
+  const nm=m[1].trim().toLowerCase();
+  const c=CONTACTS.find(c=>c.ok()&&(c.n().toLowerCase()===nm||c.n().toLowerCase().split(/\s+/).includes(nm)||(c.id==='detti'&&/detti|bernadett/.test(nm))||(c.id==='apa'&&nm==='apa')));
+  if(c)smsPush(c.id,0,m[2]);
+}
+function smsEff(e){
+  if(!e)return;
+  if(e.rel)for(const k in e.rel)S.rel[k]=clamp((S.rel[k]!=null?S.rel[k]:REL0[k])+e.rel[k]);
+  if(e.loy)for(const k in e.loy)S.loy[k]=clamp((S.loy[k]||60)+e.loy[k]);
+  if(e.pat)S.pat+=e.pat;if(e.crave)S.crave=clamp(S.crave+e.crave);
+  if(e.f)[].concat(e.f).forEach(setF);
+  checkPat();
+}
+function useKey(id,o){return id+':o:'+o.id+(o.once==='day'?':'+Math.floor(S.t/1440):'')}
+function smsOpts(id){
+  const s=S.sms,a=s.ask[id];
+  if(a){const q=incOf(id).find(x=>x.id===a.q);if(q)return q.opts.map((o,i)=>Object.assign({},o,{k:'r'+i,rep:1}))}
+  return outOf(id).filter(o=>!s.used[useKey(id,o)]&&(!o.cond||o.cond(id))).map(o=>Object.assign({},o,{k:o.id}));
+}
+function garble(t){
+  const st={'á':'a','é':'e','í':'i','ó':'o','ö':'o','ő':'o','ú':'u','ü':'u','ű':'u'};let r='';
+  for(const ch of t.toLowerCase().replace(/[„”.,!?:]/g,'')){r+=Math.random()<.45&&st[ch]?st[ch]:ch;if(/[a-z]/.test(ch)&&Math.random()<.06)r+=ch}
+  const a=r.split('');for(let i=0;i<2&&a.length>4;i++){const j=1+Math.floor(Math.random()*(a.length-3));[a[j],a[j+1]]=[a[j+1],a[j]]}
+  return a.join('')+'..';
+}
+function smsSend(id,k){
+  const c=ct(id);if(!c||!c.ok()||S.ended)return;
+  const s=S.sms,o=smsOpts(id).find(x=>x.k===k);if(!o)return;
+  const drunk=S.alc>55,h=hourOf(S.t),late=h<6;
+  const text=callf(o.l,id);
+  smsPush(id,1,drunk?garble(text):text);
+  if(o.rep)delete s.ask[id];else s.used[useKey(id,o)]=1;
+  let reply,d=o.d||(5+Math.floor(Math.random()*30));
+  if(drunk){const dr=DRUNK[c.staff?'_staff':id]||DRUNK._staff;reply=dr[0];smsEff(dr[1]||(c.staff?{loy:{[id]:-4}}:null));setF('sms_reszeg');setF('sms_reszeg_'+(c.staff?'stab':id));S.smsDrunk=(S.smsDrunk||0)+1}
+  else{smsEff(callf(o.eff,id));reply=o.r?o.r(id):'';if(late&&(c.staff||id==='boss'))smsEff(c.staff?{loy:{[id]:-3}}:{pat:-3})}
+  if(id==='detti'&&has('anna_vege')&&!has('anna_utolso'))reply='';
+  if(reply)s.pend.push({id,at:S.t+3+d,x:reply});
+  act(3);checkPat();render();
+}
+function checkSms(){
+  const s=S.sms;if(!s)return;
+  for(const p of s.pend.slice()){if(S.t<p.at)continue;s.pend.splice(s.pend.indexOf(p),1);smsIn(p.id,p.x)}
+  for(const c of CONTACTS){
+    if(!c.ok())continue;
+    for(const q of incOf(c.id)){
+      const key=c.id+':i:'+q.id;if(s.used[key])continue;
+      const at=q.day*1440+q.at;if(S.t<at)continue;
+      s.used[key]=1;if(S.t>at+600||s.ask[c.id])continue;
+      smsIn(c.id,callf(q.x,c.id));s.ask[c.id]={q:q.id,dl:S.t+(q.dl||240)};
+    }
+  }
+  for(const id in s.ask){const a=s.ask[id];if(S.t<=a.dl)continue;delete s.ask[id];const q=incOf(id).find(x=>x.id===a.q);if(q&&q.miss){smsEff(q.miss.eff);if(q.miss.x)smsIn(id,q.miss.x)}}
+}
+const PHONE_SVG='<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2.6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 18.5h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
+const smsUnread=()=>S&&S.sms?Object.entries(S.sms.un).reduce((a,[id,n])=>a+(ct(id)&&ct(id).ok()?n:0),0):0;
+const stripT=x=>String(x).replace(/<[^>]+>/g,'');
+function renderPhone(){
+  const el=$('#phone');if(!el)return;
+  if(!S||!S.phone){el.hidden=true;el.innerHTML='';return}
+  el.hidden=false;
+  const top=(inner)=>`<div class="phbg" data-a="phclose"></div><div class="ph" role="dialog" aria-label="Telefon"><div class="phst"><span>${clock(S.t)}</span><span>${S.alc>55?'részeg':S.fat>85?'kimerült':''}</span></div>${inner}</div>`;
+  if(S.phone==='list'){
+    const list=CONTACTS.filter(c=>c.ok());
+    el.innerHTML=top(`<div class="phhd"><b>Üzenetek</b><button class="phx" data-a="phclose" aria-label="Bezár">×</button></div><div class="phl">${list.map(c=>{const th=S.sms.th[c.id]||[],last=th[th.length-1],u=S.sms.un[c.id]||0,ask=S.sms.ask[c.id],p=c.p();
+      return`<button class="phc${u||ask?' new':''}" data-a="ph:${c.id}">${p?sil(p,'phav'):''}<div><b>${esc(c.n())}</b><span>${last?(last.m?'Te: ':'')+esc(stripT(last.x)):esc(c.sub()||'')}</span></div><i>${last?clock(last.t):''}${u?`<em>${u}</em>`:''}</i></button>`}).join('')}</div><p class="phn">Amit írsz, az számít: a kapcsolataidat, a stáb lojalitását és a főnököd türelmét is alakítja. Részegen írni kockázatos.</p>`);
+    return;
+  }
+  const c=ct(S.phone);if(!c||!c.ok()){S.phone='list';return renderPhone()}
+  S.sms.un[c.id]=0;
+  const th=S.sms.th[c.id]||[],pend=S.sms.pend.filter(p=>p.id===c.id).sort((a,b)=>a.at-b.at)[0],opts=smsOpts(c.id),drunk=S.alc>55,p=c.p();
+  el.innerHTML=top(`<div class="phhd th"><button class="phx" data-a="phback" aria-label="Vissza">‹</button>${p?sil(p,'phav'):''}<div><b>${esc(c.n())}</b><span>${pend?'gépel…':esc(c.sub()||'')}</span></div><button class="phx" data-a="phclose" aria-label="Bezár">×</button></div>
+  <div class="phm">${th.map(m=>`<div class="bb ${m.m?'me':'they'}">${m.x}<time>${clock(m.t)}</time></div>`).join('')||'<p class="phe">Még nem írtatok egymásnak.</p>'}${pend?'<div class="bb they typing"><i></i><i></i><i></i></div>':''}</div>
+  <div class="phin">${pend?`<button class="phw" data-a="phwait">Megvárod a választ · ${Math.max(1,pend.at-S.t)} perc</button>`:''}${drunk&&opts.length?'<p class="phwarn">Részeg vagy. Amit most írsz, azt holnap is elolvassák.</p>':''}${opts.length?`<div class="sugs">${opts.map(o=>`<button class="sug${o.rep?' rep':''}" data-a="sms:${c.id}:${o.k}">${esc(callf(o.l,c.id))}</button>`).join('')}</div>`:(pend?'':'<p class="phe">Most nincs mit írnod neki.</p>')}</div>`);
+  const m=el.querySelector('.phm');if(m)m.scrollTop=m.scrollHeight;
+}
+
+// ---------- két évvel később ----------
+function epilogue2(m){
+  const f=Object.assign({},(m.persist&&m.persist.f)||{},S.f),R=Object.assign({},REL0,S.rel||{});
+  const res=S.ended,v=S.variant,done=m.done||{};
+  const vals=Object.values(done),nA=vals.filter(d=>d.g==='A').length,solved=vals.filter(d=>d.res==='win'||(d.res==='multi'&&(d.g==='A'||d.g==='B'))).length;
+  const drinks=Object.values(m.drinks||{}).reduce((a,b)=>a+b,0);
+  const loyAvg=STAFF.reduce((a,id)=>a+(S.loy[id]!=null?S.loy[id]:60),0)/STAFF.length;
+  const sober=!!f.aa_beszed&&(S.drinks||0)===0,relapse=!!f.aa_beszed&&!sober;
+  const together=(f.anna_utolso||((f.anna_egyutt||f.anna_vissza||f.anna_pecs_igen||f.anna_pecs_nem)&&!f.anna_vege))&&R.detti>=40;
+  let sc=0;
+  sc+=res==='win'||res==='multi'?2:res==='wrong'?-1:-2;
+  sc+=sober?2:relapse?0:-2;
+  sc+=R.lili>=65||f.lili_temeto?1:R.lili<35?-1:0;
+  sc+=together?1:0;sc+=loyAvg>=65?1:loyAvg<40?-1:0;sc+=nA>=5?1:0;sc-=f.sms_reszeg?1:0;
+  const E2=sc>=5?['Túlpart','A folyó túlsó partján állsz. Nem a régi életed, és nem is egy új. Csak a tiéd.']:sc>=2?['Híd','Félúton vagy. A híd tart, ha nem nézel le.']:sc>=0?['Sodrás','Nem süllyedtél el. De a víz visz, nem te mész.']:['Mélység','Vannak, akik a folyóba néznek, és vannak, akiket a folyó néz.'];
+  let t=`<h2>Két évvel később</h2><p class="deck">Befejezés: ${E2[0]}</p>`;
+  // munka
+  if(res==='fired')t+='<p>Nem vagy többé rendőr. A jelvényt egy fiókba tetted, a fegyvert leadtad. A Józsefvárosban bérelsz egy irodát egy fodrászat fölött: eltűnt férjek, hűtlen üzlettársak, egy kutya, amit végül megtalálsz. Szép Viktória egyszer felhív egy régi ügy miatt. Udvarias, rövid. A végén azt mondja: „Kár magáért, Mátrai.” Nem tudod eldönteni, dicséret volt-e.</p>';
+  else if(res==='wrong')t+='<p>A téves vád után áthelyeznek a betörésekhez. Lopott biciklik, feltört pincék, egy nyugdíjas, akinek a kitüntetéseit vitték el. Megtalálod a kitüntetéseket. Az asszony sír, és megsimogatja az arcod. Gyilkossági ügyet többé nem kapsz. Néha éjjel arra ébredsz, hogy valaki ül egy cellában helyetted is.</p>';
+  else t+=`<p>A csoportvezetői irodában ülsz, az ablakból a Dunára látsz. ${loyAvg>=65?'A stábod követ, nem kell kérned. Bodnár reggelente kávét hoz, Halász a régi lemezeiről mesél, és Keleti helyét egy fiatal orvos vette át, aki fél tőled, aztán már nem.':loyAvg>=45?'A stáb tisztel, de nem szeret. Elvégzik, amit kérsz, és nem mondanak többet, mint amennyit muszáj.':'A stábod udvarias és hideg. Két év alatt hárman kérik az áthelyezésüket. Mindegyiket aláírod.'} ${nA>=5?'A rendőrtiszti akadémián a te ügyeidet tanítják, a neved nélkül. Egy hallgató egyszer megkérdezi, ki volt a nyomozó. Az oktató vállat von: „Valaki, aki nem adta fel.”':''}</p>`;
+  if(f.bence_halott)t+='<p>Bence sárga cetlije még mindig ott van az asztalán. Minden novemberben virágot viszel a sírjára, egyedül, korán reggel, hogy senki ne lásson.</p>';
+  else t+=`<p>Bence elvégzi a tiszti akadémiát. ${loyAvg>=55?'Az első saját ügyét megoldja, és este felhív, csak hogy elmondja. Nem tudsz mit mondani. Ő tudja, mit jelent a csend.':'Egy másik osztályra kéri magát. Az ajtóban kezet nyújt. Ennyi.'}</p>`;
+  // józanság
+  if(sober&&f.sanyi_szponzor)t+='<p>Hétszázharminc napja nem iszol. Sanyival minden szerda este a Szent Vince alagsorában ülsz, és egy idő után már te vagy az, akinek az újak a kezét szorítják a gyűlés végén. Egyszer egy fiatal rendőr ül be hátulra. Felismered a remegő kezét. Melléülsz.</p>';
+  else if(sober)t+='<p>Nem iszol. Nem könnyű, és nem is lesz az. A hűtőben ásványvíz áll a pálinka helyén. Néha kinyitod, és sokáig nézed a hideg fényt.</p>';
+  else if(relapse)t+='<p>Kétszer csúszol vissza. Egyszer egy temetés után, egyszer minden ok nélkül, egy kedd este. Mindkétszer visszamész a gyűlésre. Sanyi nem kérdez semmit, csak helyet csinál maga mellett.</p>';
+  else if(drinks>=30)t+='<p>Iszol. Az orvos a májadról beszél, számokkal, amiket nem jegyzel meg. Laci egy este nem tölt többet. „Elég, Dénes.” Kimész az esőbe, és a sarkon a nonstopban veszel egy üveget. Reggel nem emlékszel, hogyan értél haza.</p>';
+  else t+='<p>Iszol, de kevesebbet. Ezt mondod magadnak. Egy fröccs a Hordóban, egy kupica otthon. A remegés a kezedben néha már délelőtt jön. Senkinek nem mutatod meg.</p>';
+  // Lili
+  if(R.lili>=70||f.lili_temeto)t+=`<p>Lili ${f.lili_elenged?'Bécsben':'a Zeneakadémián'} adja az első önálló hangversenyét. Az első sorban ülsz${sober?', józanul,':''} egy kölcsönzött öltönyben. A ráadás a Goldberg-ária. A végén nem néz rád, csak meghajol, és a taps alatt kezével megérinti a zongora fedelét, ahogy a nagyapja szokta a kocsija tetejét, mielőtt beszállt. ${f.sms_lili_ejjel||f.sms_lili_buszke?'A telefonodban ott van minden éjszakai üzenete. Egyet sem törölsz.':''}</p>`;
+  else if(R.lili>=40)t+=`<p>Lilivel havonta egyszer vacsoráztok. Ő beszél, te kérdezel. ${f.lili_elenged?'Bécsből jön fel, vonattal, és mindig ugyanabban a kabátban.':'Egy albérletben lakik két lánnyal, és a kulcsodat nem adja vissza.'} Egyszer megkérdezi, boldog vagy-e. Azt mondod, nem tudod. „Az jobb, mint a nem” — feleli.</p>`;
+  else t+=`<p>Lili diplomaosztójára nem hívnak meg. Az anyjától tudod meg, utólag, egy rövid üzenetben. ${f.sms_reszeg_lili?'Valahol a telefonodban van egy üzenet, amit egy éjjel írtál neki. Ő nem törölte. Te nem mered elolvasni.':'Írsz neki egy hosszú levelet. Három hét múlva válaszol, két sorban. Megtartod.'}</p>`;
+  // Detti, Nóra
+  if(together)t+=`<p>Detti${f.anna_utolso?' a Szent János sürgősségi osztályát vezeti, és a te lakásodból jár be, reggel hatkor, futva':' a konyhaasztalnál ül, a lábát maga alá húzva, és egy szakcikket olvas'}. ${R.detti>=65?'Nyáron egy hétre elmentek a Balatonra. Az első este azt mondja, a kávéd még mindig borzalmas. Igaza van. Megiszod.':'Néha napokig alig beszéltek. Aztán egy éjjel ő ébreszt fel, mert rosszat álmodtál, és nem kérdezi, mit.'}</p>`;
+  else if(f.anna_vege)t+=`<p>Detti Pécsen él. ${R.detti>=60?'Karácsonykor küld egy képeslapot, rajta egy kórházi folyosó, és egyetlen mondat: „Remélem, eszel.” Válaszolsz. Ennyi maradt, és ez is valami.':'Nem írtok egymásnak. Egyszer egy szakmai konferencia plakátján látod a nevét. Sokáig állsz előtte.'}</p>`;
+  else if(R.nora>=65||f.sms_nora_ejjel)t+='<p>Nóra Szegedre költözött a nővéréhez. Születésnapodon küld egy fényképet a Tiszáról, szöveg nélkül. Tudod, mit jelent: ugyanaz a víz, csak máshol.</p>';
+  else t+='<p>Egyedül élsz. A lakásban rend van, mert nincs, aki rendetlenséget csináljon. A villamos ugyanúgy zörög el a ház alatt.</p>';
+  // apa, Hordó
+  if(v==='b'&&(res==='win'||res==='multi'))t+=`<p>A Hordót eladták. ${R.laci>=65?'Havonta egyszer meglátogatod Lacit a börtönben. Nem beszéltek apádról. Sakkoztok. Mindig ő nyer.':'Lacit nem látogatod meg. Egyszer levelet kapsz tőle, egyetlen sor: „A sarokasztal a tiéd volt. Mindig.” Nem válaszolsz.'}</p>`;
+  else t+=`<p>${sober?'A Hordóban Laci kérdés nélkül tesz eléd egy ásványvizet. Pista bácsi a sarokban ül. Te a pultnál.':'A Hordóban Laci kérdés nélkül tölt. A sarokasztal üres, apád helye. Nem ülsz oda.'}</p>`;
+  t+=`<p>${f.apa_nyilvanos?'Apád neve bekerült a lapokba, és onnan kiesett, ahogy minden név. ':f.apa_titok?'Apád titka veled marad. ':''}${f.sms_apa_szeret?'A telefonodban még megvan a nővér üzenete: „Tudom. Mondja meg neki, hogy tudom.” Nem törlöd ki.':'Apád sírjánál néha megállsz. Nem beszélsz hozzá. Ő sem beszélt sokat.'}</p>`;
+  t+=`<p><i>${E2[1]}</i></p><p class="mut">${solved}/10 lezárt ügy, ebből ${nA} kiváló · ${sober?'két éve józan':relapse?'kétszer visszaesett':'iszik'} · Lili: ${R.lili>=70?'közel':R.lili>=40?'kapcsolatban':'távol'}</p><p class="fin">Vége</p>`;
+  return t;
+}
+
 // ---------- RENDER ----------
 function meter(l,v,cls){return`<div class="meter ${cls||''}"><span>${l}</span><i style="--v:${v}%"></i></div>`}
 function renderHUD(){
@@ -410,7 +658,7 @@ function renderHUD(){
   const nd=Object.values(S.docs).filter(d=>d.n).length,nl=autoLeads().length+shownHints().length;
   $('#hud').innerHTML=`<div class="when"><b>${clock(S.t)}</b><span>${dayLabel(S.t)}</span></div>
   <div class="meters">${meter('Fáradtság',S.fat,S.fat>85?'hot':'')}${meter('Alkohol',S.alc,S.alc>55?'hot':'')}${meter('Sóvárgás',S.crave,S.crave>70?'hot':'')}${meter('Főnöki türelem',Math.max(0,S.pat),S.pat<40?'hot':'')}</div>
-  <div class="cash"><b>${S.money.toLocaleString('hu-HU')} Ft</b><span>${warn||'&nbsp;'}</span></div>
+  <div class="cash"><button class="phb" data-a="phone" aria-label="Telefon, üzenetek">${PHONE_SVG}${smsUnread()?`<em>${smsUnread()}</em>`:''}</button><div><b>${S.money.toLocaleString('hu-HU')} Ft</b><span>${warn||'&nbsp;'}</span></div></div>
   <nav>${[['map','Város'],['board','Tábla'],['docs','Akták'+(nd?` <em>${nd}</em>`:'')],['staff','Stáb'],['log','Napló'+(nl?` <em>${nl}</em>`:'')],['save','Mentés']].map(([k,l])=>`<button data-a="tab:${k}" class="${(S.tab||'map')===k?'on':''}">${l}</button>`).join('')}<button data-a="title" class="casebtn">${CASE.title}</button></nav>`;
 }
 const RIV=[[474,-320],[470,0],[456,80],[468,160],[492,240],[486,320],[478,400],[500,480],[530,560],[548,630],[560,700],[580,1020]];
@@ -487,50 +735,111 @@ function silTraits(p){
     thin:has(/szikár|sovány|vékony|lefogyott|alacsony|kis, /),
     suit:has(/öltöny|zakó|nyakkendő|kosztüm/),uni:has(/egyenruh/),coat:has(/köpeny/)};
   t.style=has(/hosszú haj|kibontva/)?'long':fem?['long','bob','short','wave','bob'][h%5]:(age>=58?['receding','short','part'][h%3]:['short','part','volume','short','receding'][h%5]);
-  t.dw=((h>>4)%7)-3; t.dh=((h>>8)%5)-2;
+  t.dw=((h>>>4)%7)-3; t.dh=((h>>>8)%5)-2;
   const fx=SIL_FIX[key]||SIL_FIX[nm.slice(-2).join(' ')];if(fx)Object.assign(t,fx);
   if(p.sil)Object.assign(t,p.sil);
   return p._sil=t;
 }
-function sil(p,cls){
-  const t=silTraits(p),D='#0d0f12',bg=t.fem?'#b9ab91':'#a9a08c';
-  let s=`<svg class="sil ${cls||''}" viewBox="0 0 60 70" aria-hidden="true"><defs><radialGradient id="sg${t.fem?1:0}" cx=".5" cy=".35" r=".75"><stop offset="0" stop-color="${bg}"/><stop offset="1" stop-color="#4b443a"/></radialGradient></defs><rect width="60" height="70" fill="url(#sg${t.fem?1:0})"/>`;
-  if(t.grave)return s+`<path d="M18 70 L18 30 Q18 14 30 14 Q42 14 42 30 L42 70 Z" fill="${D}"/><path d="M30 22v16M24 28h12" stroke="#8d8372" stroke-width="2"/><rect x="10" y="62" width="40" height="8" fill="#1c1d20"/></svg>`;
-  const W=(t.wide?58:t.thin?42:t.fem?45:50)+t.dw, sy=(t.age>=68?54:51), hx=t.age>=68?31:30, hy=(t.age>=68?30:28)+t.dh*.5;
-  const hair=t.blond?'#9c8550':t.grey?'#6e6a63':D, rx=(t.fem?9.6:10.4)+t.dw*.15, ry=t.fem?12.2:12.8;
-  const top=hy-ry;
-  // haj a fej mögött
-  if(t.fem&&!t.pony&&!t.bun&&!t.bald){
-    if(t.style==='long')s+=`<path d="M${hx-rx-2} ${hy-2} Q${hx-rx-4} ${hy+22} ${hx-rx+1} ${hy+27} L${hx+rx-1} ${hy+27} Q${hx+rx+4} ${hy+22} ${hx+rx+2} ${hy-2} Z" fill="${hair}"/>`;
-    else if(t.style==='wave')s+=`<path d="M${hx-rx-2} ${hy-2} Q${hx-rx-6} ${hy+8} ${hx-rx-2} ${hy+13} Q${hx-rx-6} ${hy+19} ${hx-rx} ${hy+23} L${hx+rx} ${hy+23} Q${hx+rx+6} ${hy+19} ${hx+rx+2} ${hy+13} Q${hx+rx+6} ${hy+8} ${hx+rx+2} ${hy-2} Z" fill="${hair}"/>`;
-    else if(t.style==='bob')s+=`<path d="M${hx-rx-2.5} ${hy-3} Q${hx-rx-3.5} ${hy+9} ${hx-rx-1} ${hy+11} L${hx+rx+1} ${hy+11} Q${hx+rx+3.5} ${hy+9} ${hx+rx+2.5} ${hy-3} Z" fill="${hair}"/>`;
-  }
-  if(t.pony)s+=`<path d="M${hx+8} ${hy-6} Q${hx+19} ${hy-2} ${hx+15} ${hy+16} Q${hx+12} ${hy+6} ${hx+7} ${hy+2} Z" fill="${hair}"/>`;
-  // váll, nyak
-  s+=`<path d="M${30-W/2} 70 Q${30-W/2} ${sy+2} ${30-W/4} ${sy-1} Q30 ${sy-4} ${30+W/4} ${sy-1} Q${30+W/2} ${sy+2} ${30+W/2} 70 Z" fill="${D}"/>`;
-  s+=`<rect x="${hx-(t.fem?4:5)}" y="${hy+8}" width="${t.fem?8:10}" height="${sy-hy-6}" fill="${D}"/>`;
-  if(t.coat)s+=`<path d="M${30-W/4} ${sy-1} L30 ${sy+12} L${30+W/4} ${sy-1} L${30+W/4+3} 70 L${30-W/4-3} 70 Z" fill="#cfc8bb" opacity=".22"/>`;
-  if(t.suit||t.uni)s+=`<path d="M26 ${sy-2} L30 ${sy+9} L34 ${sy-2} Z" fill="#d9d2c4" opacity=".75"/>`+(t.suit&&!t.fem?`<path d="M30 ${sy+1} l-1.6 3 1.6 9 1.6 -9 Z" fill="${D}"/>`:'');
-  // fej
-  if(!t.fem||t.style==='short'||t.pony||t.bun)s+=`<ellipse cx="${hx-rx}" cy="${hy+1}" rx="1.8" ry="3" fill="${D}"/><ellipse cx="${hx+rx}" cy="${hy+1}" rx="1.8" ry="3" fill="${D}"/>`;
-  s+=`<ellipse cx="${hx}" cy="${hy}" rx="${rx}" ry="${ry}" fill="${D}"/>`;
-  if(t.beard)s+=`<path d="M${hx-rx+.3} ${hy+2} Q${hx-rx+1} ${hy+ry+5} ${hx} ${hy+ry+6} Q${hx+rx-1} ${hy+ry+5} ${hx+rx-.3} ${hy+2} Q${hx+rx-3} ${hy+9} ${hx} ${hy+6.5} Q${hx-rx+3} ${hy+9} ${hx-rx+.3} ${hy+2} Z" fill="${t.grey?hair:D}"/>`;
-  // fejtető
-  if(!t.bald){
-    if(t.fem&&t.style!=='short')s+=`<path d="M${hx-rx-1.8} ${hy+5} Q${hx-rx-2.2} ${top-2} ${hx} ${top-1.6} Q${hx+rx+2.2} ${top-2} ${hx+rx+1.8} ${hy+5} Q${hx+5} ${top+6} ${hx-rx+1} ${hy+2} Z" fill="${hair}"/>`;
-    else if(t.fem)s+=`<path d="M${hx-rx-1.2} ${hy+1} Q${hx-rx-1} ${top-2.6} ${hx+1} ${top-2.2} Q${hx+rx+1.5} ${top-2} ${hx+rx+1} ${hy} Q${hx+2} ${top+4} ${hx-rx+.5} ${hy-1} Z" fill="${hair}"/>`;
-    else if(t.style==='volume')s+=`<path d="M${hx-rx-.8} ${hy-1} Q${hx-rx-2} ${top-5} ${hx} ${top-4.5} Q${hx+rx+2} ${top-5} ${hx+rx+.8} ${hy-1} Q${hx+3} ${top+4} ${hx-rx+.6} ${hy-2} Z" fill="${hair}"/>`;
-    else if(t.style==='part')s+=`<path d="M${hx-rx-.6} ${hy-1} Q${hx-rx} ${top-1} ${hx-3} ${top-2.4} Q${hx+rx+1} ${top-3} ${hx+rx+.6} ${hy-1} Q${hx+rx-2} ${top+3} ${hx-3} ${top+1} Q${hx-rx+1} ${top+3} ${hx-rx+.6} ${hy-2} Z" fill="${hair}"/>`;
-    else if(t.style==='receding')s+=`<path d="M${hx-rx-.7} ${hy+1} Q${hx-rx-.5} ${top+2} ${hx-rx+3} ${top+1} L${hx-rx+3} ${top+5} Q${hx-rx+1} ${top+6} ${hx-rx+.5} ${hy} Z M${hx+rx+.7} ${hy+1} Q${hx+rx+.5} ${top+2} ${hx+rx-3} ${top+1} L${hx+rx-3} ${top+5} Q${hx+rx-1} ${top+6} ${hx+rx-.5} ${hy} Z" fill="${hair}"/>`;
-    else s+=`<path d="M${hx-rx-.6} ${hy-1} Q${hx-rx} ${top-2.2} ${hx} ${top-1.8} Q${hx+rx} ${top-2.2} ${hx+rx+.6} ${hy-1} Q${hx+3} ${top+4} ${hx-rx+.6} ${hy-2} Z" fill="${hair}"/>`;
-  }
-  if(t.bun)s+=`<circle cx="${hx}" cy="${top-2}" r="4.6" fill="${hair}"/>`;
-  if(t.hat)s+=`<ellipse cx="${hx}" cy="${top+4}" rx="${rx+7}" ry="2.6" fill="${D}"/><path d="M${hx-rx+1} ${top+4} L${hx-rx+2} ${top-6} Q${hx} ${top-9} ${hx+rx-2} ${top-6} L${hx+rx-1} ${top+4} Z" fill="${D}"/>`;
-  else if(t.cap)s+=`<path d="M${hx-rx-.5} ${top+6} Q${hx} ${top-6} ${hx+rx+.5} ${top+6} Z" fill="${D}"/><path d="M${hx+2} ${top+5} L${hx+rx+7} ${top+6.5} L${hx+rx} ${top+7.5} Z" fill="${D}"/>`;
-  if(t.glass)s+=`<g fill="none" stroke="#d9cba6" stroke-width="1" opacity=".85"><circle cx="${hx-4}" cy="${hy+1}" r="3"/><circle cx="${hx+4}" cy="${hy+1}" r="3"/><path d="M${hx-1} ${hy+1}h2"/></g>`;
-  if(t.mous&&!t.beard)s+=`<path d="M${hx-4.5} ${hy+7} Q${hx} ${hy+5} ${hx+4.5} ${hy+7}" stroke="${t.grey?'#8a857c':'#55493a'}" stroke-width="1.6" fill="none"/>`;
-  return s+'</svg>';
+let SIDN=0;
+const SKIN=['#eccbad','#e4bf9d','#dcb08c','#d3a47f','#c79373','#f0d4bb'];
+const HAIRC=['#1c1612','#2e2219','#43311f','#5a3a24','#3a2618','#6b4a2e'];
+const EYEC=['#4f6b7e','#5a4532','#3b2c20','#5d6a47','#7690a6','#6b5236'];
+const CLOTH=['#2b2e33','#232c3a','#3a2f27','#33392c','#3b2227','#46484d','#2f3437'];
+const BGS=[['#5f666d','#202427'],['#53606a','#1c2328'],['#6a6056','#24201c'],['#625a5b','#221d1f'],['#58646e','#1b2126']];
+function shade(hex,k){
+  const n=parseInt(hex.slice(1),16);let r=n>>16,g=n>>8&255,b=n&255;
+  if(k<0){r*=1+k;g*=1+k;b*=1+k}else{r+=(255-r)*k;g+=(255-g)*k;b+=(255-b)*k}
+  return'#'+[r,g,b].map(x=>Math.round(Math.max(0,Math.min(255,x))).toString(16).padStart(2,'0')).join('');
 }
+const f1=n=>Math.round(n*10)/10;
+function sil(p,cls){
+  const t=silTraits(p),h=silHash(silKey(p)||'x'),u='s'+(++SIDN);
+  const bg=BGS[h%BGS.length];
+  let s=`<svg class="sil ${cls||''}" viewBox="${t.grave?'0 0 120 140':'14 14 92 107'}" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><radialGradient id="${u}b" cx=".4" cy=".3" r=".85"><stop offset="0" stop-color="${bg[0]}"/><stop offset="1" stop-color="${bg[1]}"/></radialGradient><radialGradient id="${u}v" cx=".5" cy=".45" r=".72"><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".55"/></radialGradient>`;
+  if(t.grave){
+    return s+`<linearGradient id="${u}g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a7a49d"/><stop offset="1" stop-color="#55534f"/></linearGradient></defs><rect width="120" height="140" fill="url(#${u}b)"/><path d="M0 112 Q60 104 120 112 V140 H0Z" fill="#26301f"/><path d="M34 128 V58 Q34 30 60 30 Q86 30 86 58 V128Z" fill="url(#${u}g)"/><path d="M34 128 V58 Q34 30 60 30" fill="none" stroke="#c9c5bc" stroke-width="1.5" opacity=".5"/><path d="M60 46 V80 M49 57 H71" stroke="#3d3b37" stroke-width="3" stroke-linecap="round"/><path d="M44 92 H76 M47 99 H73" stroke="#3d3b37" stroke-width="1.6" opacity=".6"/><rect x="84" y="116" width="7" height="12" rx="1" fill="#c94b33"/><ellipse cx="87.5" cy="112" rx="2" ry="4" fill="#ffd28a"/><circle cx="87.5" cy="112" r="9" fill="#ffd28a" opacity=".18"/><rect width="120" height="140" fill="url(#${u}v)"/></svg>`;
+  }
+  const age=t.age,fem=t.fem;
+  const skin=SKIN[(h>>>3)%SKIN.length],sd=shade(skin,-.3),sl=shade(skin,.25);
+  const hb=t.blond?['#b8935a','#9f7b46'][h%2]:t.grey?(age>=74?'#cfcbc4':'#8f8b85'):HAIRC[(h>>>5)%HAIRC.length];
+  const hh=shade(hb,.38),hl=shade(hb,-.4);
+  const eye=EYEC[(h>>>7)%EYEC.length];
+  const cloth=t.uni?'#1e2a3c':t.coat?'#e3e0d8':CLOTH[(h>>>9)%CLOTH.length];
+  const W=(t.wide?118:t.thin?86:fem?92:102)+t.dw*2;
+  const rx=(fem?19.2:21)+(t.wide?2.6:t.thin?-1.8:0)+t.dw*.4,ry=(fem?24.5:26)+t.dh*.45;
+  const hx=60,hy=age>=68?60:57,chin=hy+ry,jw=rx*(fem?.42:t.wide?.68:.56);
+  const ey=hy+1.5,ex=rx*.43,ew=fem?4.9:4.6,eh=fem?2.7:2.3,ny=hy+ry*.4,my=hy+ry*.66,mw=rx*(fem?.36:.38);
+  const ht=hy-ry*.86,fy=hy-ry*.42,sy=113,nw=fem?7:t.wide?11:9;
+  s+=`<radialGradient id="${u}s" cx=".36" cy=".34" r=".78"><stop offset="0" stop-color="${sl}"/><stop offset=".55" stop-color="${skin}"/><stop offset="1" stop-color="${sd}"/></radialGradient>`+
+    `<linearGradient id="${u}h" x1="0" y1="0" x2=".6" y2="1"><stop offset="0" stop-color="${hh}"/><stop offset=".45" stop-color="${hb}"/><stop offset="1" stop-color="${hl}"/></linearGradient>`+
+    `<linearGradient id="${u}c" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${shade(cloth,.22)}"/><stop offset=".5" stop-color="${cloth}"/><stop offset="1" stop-color="${shade(cloth,-.4)}"/></linearGradient>`;
+  const head=`M${f1(hx-rx)} ${hy} C${f1(hx-rx)} ${f1(hy-ry*1.12)} ${f1(hx+rx)} ${f1(hy-ry*1.12)} ${f1(hx+rx)} ${hy} C${f1(hx+rx)} ${f1(hy+ry*.5)} ${f1(hx+jw+3)} ${f1(chin-3)} ${hx} ${f1(chin)} C${f1(hx-jw-3)} ${f1(chin-3)} ${f1(hx-rx)} ${f1(hy+ry*.5)} ${f1(hx-rx)} ${hy}Z`;
+  s+=`<clipPath id="${u}k"><path d="${head}"/></clipPath></defs><rect width="120" height="140" fill="url(#${u}b)"/>`;
+  // haj hátul
+  if(fem&&!t.bald){
+    if(t.pony)s+=`<path d="M${f1(hx+rx-4)} ${f1(ht+6)} C${f1(hx+rx+16)} ${f1(ht+10)} ${f1(hx+rx+14)} ${f1(chin+6)} ${f1(hx+rx+6)} ${f1(chin+16)} C${f1(hx+rx+6)} ${f1(hy+10)} ${f1(hx+rx+2)} ${f1(hy-4)} ${f1(hx+rx-6)} ${f1(ht+10)}Z" fill="url(#${u}h)"/>`;
+    else if(!t.bun&&t.style==='long')s+=`<path d="M${f1(hx-rx-3)} ${hy-4} C${f1(hx-rx-8)} ${hy+18} ${f1(hx-rx-7)} ${f1(chin+20)} ${f1(hx-rx+1)} ${sy+10} L${f1(hx+rx-1)} ${sy+10} C${f1(hx+rx+7)} ${f1(chin+20)} ${f1(hx+rx+8)} ${hy+18} ${f1(hx+rx+3)} ${hy-4}Z" fill="url(#${u}h)"/>`;
+    else if(!t.bun&&t.style==='wave')s+=`<path d="M${f1(hx-rx-3)} ${hy-4} C${f1(hx-rx-10)} ${hy+8} ${f1(hx-rx-4)} ${hy+14} ${f1(hx-rx-8)} ${hy+22} C${f1(hx-rx-10)} ${f1(chin+6)} ${f1(hx-rx-2)} ${f1(chin+12)} ${f1(hx-rx+2)} ${f1(chin+14)} L${f1(hx+rx-2)} ${f1(chin+14)} C${f1(hx+rx+2)} ${f1(chin+12)} ${f1(hx+rx+10)} ${f1(chin+6)} ${f1(hx+rx+8)} ${hy+22} C${f1(hx+rx+4)} ${hy+14} ${f1(hx+rx+10)} ${hy+8} ${f1(hx+rx+3)} ${hy-4}Z" fill="url(#${u}h)"/>`;
+    else if(!t.bun&&t.style==='bob')s+=`<path d="M${f1(hx-rx-3.5)} ${hy-5} C${f1(hx-rx-6)} ${hy+10} ${f1(hx-rx-5)} ${f1(chin-2)} ${f1(hx-rx+1)} ${f1(chin+1)} L${f1(hx+rx-1)} ${f1(chin+1)} C${f1(hx+rx+5)} ${f1(chin-2)} ${f1(hx+rx+6)} ${hy+10} ${f1(hx+rx+3.5)} ${hy-5}Z" fill="url(#${u}h)"/>`;
+  }
+  // ruha
+  s+=`<path d="M${f1(hx-W/2)} 140 C${f1(hx-W/2)} ${sy+4} ${f1(hx-W/4-6)} ${sy-8} ${hx-13} ${sy-10} L${hx+13} ${sy-10} C${f1(hx+W/4+6)} ${sy-8} ${f1(hx+W/2)} ${sy+4} ${f1(hx+W/2)} 140Z" fill="url(#${u}c)"/>`;
+  // nyak
+  s+=`<path d="M${hx-nw} ${f1(chin-14)} C${hx-nw} ${sy-14} ${hx-nw-2} ${sy-8} ${hx-nw-5} ${sy-6} L${hx+nw+5} ${sy-6} C${hx+nw+2} ${sy-8} ${hx+nw} ${sy-14} ${hx+nw} ${f1(chin-14)}Z" fill="${skin}"/><path d="M${hx-nw} ${f1(chin-6)} Q${hx} ${f1(chin+6)} ${hx+nw} ${f1(chin-6)} L${hx+nw} ${f1(chin+3)} Q${hx} ${f1(chin+10)} ${hx-nw} ${f1(chin+3)}Z" fill="${sd}" opacity=".55"/>`;
+  // gallér
+  if(t.coat)s+=`<path d="M${hx-nw-5} ${sy-6} L${hx} ${sy+16} L${hx+nw+5} ${sy-6} L${hx+nw+2} ${sy-6} L${hx} ${sy+8} L${hx-nw-2} ${sy-6}Z" fill="#3e6f70"/><path d="M${hx-13} ${sy-10} L${hx-2} ${sy+26} L${hx-22} ${sy+10}Z M${hx+13} ${sy-10} L${hx+2} ${sy+26} L${hx+22} ${sy+10}Z" fill="#cfccc4"/>`;
+  else if(t.suit||t.uni)s+=`<path d="M${hx-nw-4} ${sy-7} L${hx} ${sy+12} L${hx+nw+4} ${sy-7}Z" fill="${t.uni?'#c9c4b6':'#e0ddd5'}"/>`+(t.uni?`<path d="M${hx-14} ${sy-9} L${hx-4} ${sy+6} L${hx-16} ${sy+4}Z M${hx+14} ${sy-9} L${hx+4} ${sy+6} L${hx+16} ${sy+4}Z" fill="#16202e"/><rect x="${hx-15}" y="${sy+1}" width="5" height="2.4" fill="#c9a24a"/>`:fem?'':`<path d="M${hx} ${sy-4} l-2.6 3.4 2.6 16 2.6-16Z" fill="${['#6b1f1f','#23324a','#3a3a3a'][h%3]}"/><path d="M${hx-14} ${sy-9} L${hx-3} ${sy+18} L${hx-18} ${sy+6}Z M${hx+14} ${sy-9} L${hx+3} ${sy+18} L${hx+18} ${sy+6}Z" fill="${shade(cloth,-.25)}"/>`);
+  else if(fem)s+=`<path d="M${hx-nw-6} ${sy-7} Q${hx} ${sy+8} ${hx+nw+6} ${sy-7}" fill="none" stroke="${shade(cloth,-.35)}" stroke-width="2"/>`;
+  else s+=`<path d="M${hx-14} ${sy-10} L${hx-3} ${sy+8} L${hx-17} ${sy+2}Z M${hx+14} ${sy-10} L${hx+3} ${sy+8} L${hx+17} ${sy+2}Z" fill="${shade(cloth,-.3)}"/><path d="M${hx-nw-2} ${sy-7} L${hx} ${sy+2} L${hx+nw+2} ${sy-7}" fill="${shade(cloth,.1)}"/>`;
+  // fül
+  if(!fem||t.style==='short'||t.pony||t.bun||t.bald)[-1,1].forEach(k=>{s+=`<ellipse cx="${f1(hx+k*(rx-.5))}" cy="${f1(ey+3)}" rx="3.6" ry="6.5" fill="${skin}"/><ellipse cx="${f1(hx+k*(rx+.3))}" cy="${f1(ey+3)}" rx="1.5" ry="3.6" fill="${sd}" opacity=".6"/>`});
+  // fej
+  s+=`<path d="${head}" fill="url(#${u}s)"/><g clip-path="url(#${u}k)">`;
+  s+=`<ellipse cx="${f1(hx+rx*.75)}" cy="${hy+4}" rx="${f1(rx*.6)}" ry="${f1(ry*1.1)}" fill="${sd}" opacity=".28"/><ellipse cx="${f1(hx-rx*.62)}" cy="${f1(ny-1)}" rx="${f1(rx*.28)}" ry="${f1(ry*.42)}" fill="${sl}" opacity=".22"/><path d="M${f1(hx-rx*.8)} ${f1(ny+1)} Q${f1(hx-rx*.55)} ${f1(ny+5)} ${f1(hx-rx*.3)} ${f1(my+1)} M${f1(hx+rx*.8)} ${f1(ny+1)} Q${f1(hx+rx*.55)} ${f1(ny+5)} ${f1(hx+rx*.3)} ${f1(my+1)}" fill="none" stroke="${sd}" stroke-width="3" opacity=".14"/><ellipse cx="${hx}" cy="${f1(chin-1)}" rx="${f1(jw*.9)}" ry="3" fill="${sd}" opacity=".22"/><ellipse cx="${hx}" cy="${f1(my+5.5)}" rx="3.2" ry="1.4" fill="${sl}" opacity=".25"/>`;
+  if(fem)s+=`<ellipse cx="${f1(hx-ex-2)}" cy="${f1(ny+3)}" rx="5" ry="3.2" fill="#d98c7a" opacity=".22"/><ellipse cx="${f1(hx+ex+2)}" cy="${f1(ny+3)}" rx="5" ry="3.2" fill="#d98c7a" opacity=".16"/>`;
+  if(!fem&&!t.beard&&h%3===0)s+=`<path d="M${f1(hx-rx)} ${f1(ny)} C${f1(hx-rx+2)} ${f1(chin)} ${f1(hx+rx-2)} ${f1(chin)} ${f1(hx+rx)} ${f1(ny)} L${f1(hx+rx)} ${f1(chin+4)} L${f1(hx-rx)} ${f1(chin+4)}Z" fill="${hl}" opacity=".16"/>`;
+  if(age>=50)s+=`<path d="M${f1(hx-rx*.55)} ${f1(hy-ry*.52)} Q${hx} ${f1(hy-ry*.58)} ${f1(hx+rx*.55)} ${f1(hy-ry*.52)} M${f1(hx-rx*.45)} ${f1(hy-ry*.42)} Q${hx} ${f1(hy-ry*.47)} ${f1(hx+rx*.45)} ${f1(hy-ry*.42)}" fill="none" stroke="${sd}" stroke-width=".8" opacity="${f1(Math.min(.6,(age-40)/60))}"/>`;
+  s+=`</g>`;
+  // szakáll
+  if(t.beard)s+=`<path d="M${f1(hx-rx+1)} ${hy+3} C${f1(hx-rx+1)} ${f1(hy+ry*.72)} ${f1(hx-jw-2)} ${f1(chin+3)} ${hx} ${f1(chin+4)} C${f1(hx+jw+2)} ${f1(chin+3)} ${f1(hx+rx-1)} ${f1(hy+ry*.72)} ${f1(hx+rx-1)} ${hy+3} C${f1(hx+rx-5)} ${f1(ny+6)} ${f1(hx+mw+3)} ${f1(my-5)} ${hx} ${f1(my-4)} C${f1(hx-mw-3)} ${f1(my-5)} ${f1(hx-rx+5)} ${f1(ny+6)} ${f1(hx-rx+1)} ${hy+3}Z" fill="url(#${u}h)" opacity=".96"/>`;
+  // szem, szemöldök
+  const brow=t.grey?'#9a958d':t.blond?shade(hb,-.25):hl;
+  [-1,1].forEach(k=>{const cx=hx+k*ex;
+    s+=`<ellipse cx="${f1(cx)}" cy="${f1(ey)}" rx="${f1(ew+2)}" ry="${f1(eh+2.2)}" fill="${sd}" opacity=".28"/>`;
+    s+=`<path d="M${f1(cx-ew)} ${f1(ey)} Q${f1(cx)} ${f1(ey-eh*1.6)} ${f1(cx+ew)} ${f1(ey)} Q${f1(cx)} ${f1(ey+eh*1.3)} ${f1(cx-ew)} ${f1(ey)}Z" fill="#e2dbcf"/>`;
+    s+=`<circle cx="${f1(cx)}" cy="${f1(ey-.2)}" r="2.2" fill="${eye}"/><circle cx="${f1(cx)}" cy="${f1(ey-.2)}" r="1" fill="#111"/><circle cx="${f1(cx+.7)}" cy="${f1(ey-.9)}" r=".55" fill="#fff"/>`;
+    s+=`<path d="M${f1(cx-ew-.6)} ${f1(ey+.2)} Q${f1(cx)} ${f1(ey-eh*1.8)} ${f1(cx+ew+.6)} ${f1(ey+.2)}" fill="none" stroke="#2a1d16" stroke-width="${fem?1.5:1.1}" stroke-linecap="round"/>`;
+    if(age>=52)s+=`<path d="M${f1(cx-ew+.5)} ${f1(ey+eh+1.2)} Q${f1(cx)} ${f1(ey+eh+3.4)} ${f1(cx+ew-.5)} ${f1(ey+eh+1.2)}" fill="none" stroke="${sd}" stroke-width=".8" opacity=".55"/><path d="M${f1(cx+k*(ew+1.5))} ${f1(ey-.5)} l${k*2.6} -1.4 M${f1(cx+k*(ew+1.5))} ${f1(ey+1)} l${k*2.8} .6" stroke="${sd}" stroke-width=".6" opacity=".55"/>`;
+    const by=ey-6.6-(fem?.8:0);
+    s+=`<path d="M${f1(cx-k*(ew+1.6))} ${f1(by+1.2)} Q${f1(cx)} ${f1(by-1.9)} ${f1(cx+k*(ew+1.8))} ${f1(by+.6)}" fill="none" stroke="${brow}" stroke-width="${fem?1.4:2.3}" stroke-linecap="round"/>`;
+  });
+  // orr
+  s+=`<path d="M${hx+1.4} ${f1(ey+3)} Q${hx+3.2} ${f1(ny-3)} ${hx+3.8} ${f1(ny)}" fill="none" stroke="${sd}" stroke-width="1.3" opacity=".55"/><path d="M${hx-1.2} ${f1(ey+3)} Q${hx-1.6} ${f1(ny-4)} ${hx-1} ${f1(ny-2)}" fill="none" stroke="${sl}" stroke-width="1.2" opacity=".6"/><path d="M${hx-4.6} ${f1(ny)} Q${hx} ${f1(ny+3.4)} ${hx+4.6} ${f1(ny)}" fill="none" stroke="${sd}" stroke-width="1.2"/><ellipse cx="${hx-2.3}" cy="${f1(ny+.7)}" rx="1.1" ry=".7" fill="${shade(sd,-.3)}" opacity=".7"/><ellipse cx="${hx+2.3}" cy="${f1(ny+.7)}" rx="1.1" ry=".7" fill="${shade(sd,-.3)}" opacity=".7"/>`;
+  if(age>=42)s+=`<path d="M${hx-5.5} ${f1(ny+1.5)} Q${hx-8} ${f1(my-1)} ${hx-7} ${f1(my+3)} M${hx+5.5} ${f1(ny+1.5)} Q${hx+8} ${f1(my-1)} ${hx+7} ${f1(my+3)}" fill="none" stroke="${sd}" stroke-width=".9" opacity="${f1(Math.min(.65,(age-35)/50))}"/>`;
+  // bajusz
+  if(t.mous||t.beard)s+=`<path d="M${f1(hx-mw-2.2)} ${f1(my-.6)} Q${f1(hx-mw)} ${f1(my-5)} ${hx} ${f1(my-3.7)} Q${f1(hx+mw)} ${f1(my-5)} ${f1(hx+mw+2.2)} ${f1(my-.6)} Q${hx} ${f1(my-2.6)} ${f1(hx-mw-2.2)} ${f1(my-.6)}Z" fill="${t.grey?'#a29d95':hb}"/>`;
+  // száj
+  const lc=fem?'#b0645c':'#a8705f';
+  s+=`<path d="M${f1(hx-mw)} ${f1(my+.4)} Q${f1(hx-mw*.4)} ${f1(my-2.2)} ${hx} ${f1(my-1)} Q${f1(hx+mw*.4)} ${f1(my-2.2)} ${f1(hx+mw)} ${f1(my+.4)} Q${hx} ${f1(my+.5)} ${f1(hx-mw)} ${f1(my+.4)}Z" fill="${lc}"/><path d="M${f1(hx-mw*.88)} ${f1(my+.5)} Q${hx} ${f1(my+(fem?4.2:3.2))} ${f1(hx+mw*.88)} ${f1(my+.5)}Z" fill="${shade(lc,.14)}"/><path d="M${f1(hx-mw)} ${f1(my+.6)} Q${hx} ${f1(my+.9)} ${f1(hx+mw)} ${f1(my+.6)}" fill="none" stroke="${shade(lc,-.5)}" stroke-width=".9"/>`;
+  // haj elöl
+  if(!t.bald){
+    if(fem&&!t.bun&&!t.pony&&t.style!=='short')s+=`<path d="M${f1(hx-rx-3)} ${hy+9} C${f1(hx-rx-4)} ${f1(ht-4)} ${f1(hx+rx*.2)} ${f1(ht-7)} ${f1(hx+rx+3)} ${hy-2} C${f1(hx+rx+3.5)} ${hy+6} ${f1(hx+rx+2)} ${hy+15} ${f1(hx+rx+1)} ${hy+17} C${f1(hx+rx-1.5)} ${hy+4} ${f1(hx+rx-3)} ${f1(fy+2)} ${hx+4} ${f1(fy-3)} C${hx-4} ${f1(fy+3)} ${f1(hx-rx+2)} ${f1(fy+8)} ${f1(hx-rx+.6)} ${hy+17} C${f1(hx-rx-2)} ${hy+15} ${f1(hx-rx-3)} ${hy+12} ${f1(hx-rx-3)} ${hy+9}Z" fill="url(#${u}h)"/>`;
+    else if(fem)s+=`<path d="M${f1(hx-rx-1.5)} ${f1(ey-2)} C${f1(hx-rx-2.5)} ${f1(ht-3)} ${f1(hx+rx+2.5)} ${f1(ht-4)} ${f1(hx+rx+1.5)} ${f1(ey-2)} C${f1(hx+rx-2)} ${f1(fy+1)} ${hx+6} ${f1(fy-1)} ${hx-2} ${f1(fy+4)} C${hx-8} ${f1(fy+1)} ${f1(hx-rx+2)} ${f1(fy+3)} ${f1(hx-rx+1)} ${f1(ey-3)}Z" fill="url(#${u}h)"/>`+(t.bun?`<circle cx="${hx+3}" cy="${f1(ht-3)}" r="7" fill="url(#${u}h)"/>`:'');
+    else if(t.style==='receding')s+=`<path d="M${f1(hx-rx-1)} ${f1(ey-3)} C${f1(hx-rx-1.5)} ${f1(fy-6)} ${f1(hx-rx+2)} ${f1(ht+2)} ${f1(hx-rx*.45)} ${f1(ht)} L${f1(hx-rx*.5)} ${f1(fy-5)} C${f1(hx-rx+3)} ${f1(fy-2)} ${f1(hx-rx+1.5)} ${f1(fy+3)} ${f1(hx-rx+1)} ${f1(ey-4)}Z M${f1(hx+rx+1)} ${f1(ey-3)} C${f1(hx+rx+1.5)} ${f1(fy-6)} ${f1(hx+rx-2)} ${f1(ht+2)} ${f1(hx+rx*.45)} ${f1(ht)} L${f1(hx+rx*.5)} ${f1(fy-5)} C${f1(hx+rx-3)} ${f1(fy-2)} ${f1(hx+rx-1.5)} ${f1(fy+3)} ${f1(hx+rx-1)} ${f1(ey-4)}Z" fill="url(#${u}h)"/><path d="M${f1(hx-rx*.5)} ${f1(ht+1)} Q${hx} ${f1(ht-3)} ${f1(hx+rx*.5)} ${f1(ht+1)} L${f1(hx+rx*.4)} ${f1(fy-6)} Q${hx} ${f1(fy-9)} ${f1(hx-rx*.4)} ${f1(fy-6)}Z" fill="${hb}" opacity=".35"/>`;
+    else{const lift=t.style==='volume'?9:t.style==='part'?6:4.5,dip=t.style==='part'?5:1;
+      s+=`<path d="M${f1(hx-rx-1)} ${f1(ey-4)} C${f1(hx-rx-2.5)} ${f1(ht-2)} ${f1(hx-rx*.4)} ${f1(ht-lift)} ${hx} ${f1(ht-lift)} C${f1(hx+rx*.4)} ${f1(ht-lift)} ${f1(hx+rx+2.5)} ${f1(ht-2)} ${f1(hx+rx+1)} ${f1(ey-4)} L${f1(hx+rx-1.4)} ${f1(ey-5)} C${f1(hx+rx-2)} ${f1(fy)} ${f1(hx+rx*.4)} ${f1(fy-2-dip)} ${hx-4} ${f1(fy-1)} C${f1(hx-rx*.4)} ${f1(fy+dip-2)} ${f1(hx-rx+2)} ${f1(fy)} ${f1(hx-rx+1.4)} ${f1(ey-5)}Z" fill="url(#${u}h)"/>`;
+      if(t.style==='part')s+=`<path d="M${hx-6} ${f1(ht-lift+1)} Q${hx-5} ${f1(fy-6)} ${hx-4} ${f1(fy-2)}" fill="none" stroke="${hl}" stroke-width=".8" opacity=".7"/>`;}
+  }else s+=`<ellipse cx="${hx-5}" cy="${f1(ht+5)}" rx="9" ry="4" fill="#fff" opacity=".16"/>`+(age>=55?`<path d="M${f1(hx-rx-.8)} ${f1(ey-1)} Q${f1(hx-rx-1)} ${f1(fy)} ${f1(hx-rx+2)} ${f1(fy-3)} L${f1(hx-rx+2)} ${f1(ey-2)}Z M${f1(hx+rx+.8)} ${f1(ey-1)} Q${f1(hx+rx+1)} ${f1(fy)} ${f1(hx+rx-2)} ${f1(fy-3)} L${f1(hx+rx-2)} ${f1(ey-2)}Z" fill="${t.grey?'#a29d95':hb}"/>`:'');
+  if(t.pony&&!t.bald)s+=`<path d="M${f1(hx-rx-1.5)} ${f1(ey-2)} C${f1(hx-rx-2.5)} ${f1(ht-3)} ${f1(hx+rx+2.5)} ${f1(ht-4)} ${f1(hx+rx+1.5)} ${f1(ey-2)} C${f1(hx+rx-3)} ${f1(fy-1)} ${hx+4} ${f1(fy-3)} ${hx-3} ${f1(fy)} C${hx-9} ${f1(fy-1)} ${f1(hx-rx+2)} ${f1(fy+2)} ${f1(hx-rx+1)} ${f1(ey-3)}Z" fill="url(#${u}h)"/>`;
+  // kalap, sapka
+  if(t.hat)s+=`<ellipse cx="${hx}" cy="${f1(fy-1)}" rx="${f1(rx+12)}" ry="4.2" fill="#1b1a19"/><path d="M${f1(hx-rx+1)} ${f1(fy-1)} C${f1(hx-rx+2)} ${f1(ht-12)} ${f1(hx+rx-2)} ${f1(ht-12)} ${f1(hx+rx-1)} ${f1(fy-1)}Z" fill="#232120"/><path d="M${f1(hx-rx+1.2)} ${f1(fy-4)} L${f1(hx+rx-1.2)} ${f1(fy-4)}" stroke="#4a3b2c" stroke-width="2.6"/>`;
+  else if(t.cap)s+=`<path d="M${f1(hx-rx-1)} ${f1(fy+1)} C${f1(hx-rx)} ${f1(ht-8)} ${f1(hx+rx)} ${f1(ht-8)} ${f1(hx+rx+1)} ${f1(fy+1)}Z" fill="${shade(cloth,.15)}"/><path d="M${hx-4} ${f1(fy)} Q${f1(hx+rx+8)} ${f1(fy-2)} ${f1(hx+rx+12)} ${f1(fy+3)} Q${f1(hx+rx)} ${f1(fy+4)} ${hx-4} ${f1(fy+2)}Z" fill="${shade(cloth,-.2)}"/>`;
+  // szemüveg
+  if(t.glass){const fc=h%2?'#1a1a1a':'#9a8f7a';[-1,1].forEach(k=>{const cx=hx+k*ex;s+=`<rect x="${f1(cx-ew-2.2)}" y="${f1(ey-eh-2.8)}" width="${f1(ew*2+4.4)}" height="${f1(eh*2+5.2)}" rx="2.6" fill="#fff" fill-opacity=".07" stroke="${fc}" stroke-width="1.25"/>`});
+    s+=`<path d="M${f1(hx-ex+ew+2.2)} ${f1(ey-.8)} Q${hx} ${f1(ey-2.4)} ${f1(hx+ex-ew-2.2)} ${f1(ey-.8)} M${f1(hx-ex-ew-2.2)} ${f1(ey-.8)} L${f1(hx-rx)} ${f1(ey-2)} M${f1(hx+ex+ew+2.2)} ${f1(ey-.8)} L${f1(hx+rx)} ${f1(ey-2)}" fill="none" stroke="${fc}" stroke-width="1.1"/>`}
+  return s+`<rect width="120" height="140" fill="url(#${u}v)"/></svg>`;
+}
+
 function silOfSuspect(sid){const sp=CASE.suspects[sid];const p=(sp.reveal||[]).map(f=>P[f.replace(/^met_/,'')]).find(Boolean)||Object.values(P).find(x=>x.n===sp.name)||{n:sp.name};return sil(p,'mugsil')}
 function renderTalk(pid){
   const p=P[pid],tr=S.tr[pid]||[];
@@ -640,6 +949,7 @@ function render(){
   $('#game').classList.toggle('full',!!t&&t!=='map');
   renderHUD();renderMap();
   $('#panel').innerHTML=t==='board'?renderBoard():t==='docs'?renderDocs():t==='staff'?renderStaff():t==='log'?renderLog():t==='save'?renderSave():S.view.startsWith('talk:')?renderTalk(S.view.slice(5)):renderLoc();
+  renderPhone();
   save();
 }
 
@@ -651,7 +961,8 @@ function titleScreen(){
     const en=(m.endings&&m.endings[id])||[];
     return`<li><div><b>${i+1}. ${c.title}</b><span>${c.tagline||''}</span>${st?`<em>${st}</em>`:''}${en.length?`<details class="ends"><summary>Felfedezett befejezések: ${en.length}</summary><ul>${en.map(x=>`<li>${x.l}</li>`).join('')}</ul></details>`:''}</div><button data-a="startcase:${id}">${cur&&cur.case===id&&!cur.ended?'Újrakezdés':'Indítás'}</button></li>`}).join('');
   const cont=cur&&!cur.ended&&CASES[cur.case]?[[`Folytatás: ${CASES[cur.case].title}`,'continue']]:[];
-  modal(`<div class="title"><h2>Redemption</h2><p class="deck">Mátrai Dénes ügyei</p><ul class="cases">${rows}</ul><p class="mut">Az ügyek egymásra épülnek: a személyes döntéseid (lányod, apád, Nóra, a stáb) átkerülnek a következő ügybe.</p></div>`,cont.concat(S&&!S.ended?[['Vissza','close']]:[]));
+  const epi=m.epilog?[['Két évvel később','epilog']]:[];
+  modal(`<div class="title"><h2>Redemption</h2><p class="deck">Mátrai Dénes ügyei</p><ul class="cases">${rows}</ul><p class="mut">Az ügyek egymásra épülnek: a személyes döntéseid (lányod, apád, Nóra, a stáb) átkerülnek a következő ügybe.</p></div>`,cont.concat(epi,S&&!S.ended?[['Vissza','close']]:[]));
 }
 function startCase(id,force){
   Q=[];S=fresh(id,force);S.visited[S.loc]=1;
@@ -683,6 +994,13 @@ function handle(a){
     case'mark':addEv(x);(S.seenEv=S.seenEv||{})[x]=1;render();break;
     case'disp':dispatch(x,y);break;
     case'close':closeModal();break;
+    case'phone':S.phone=S.phone?null:'list';render();break;
+    case'ph':S.phone=x;render();break;
+    case'phback':S.phone='list';render();break;
+    case'phclose':S.phone=null;render();break;
+    case'sms':smsSend(x,y);break;
+    case'phwait':{const p=S.sms.pend.filter(p=>p.id===S.phone).sort((a,b)=>a.at-b.at)[0];if(p){advance(Math.max(1,p.at-S.t));checkPat();render()}break}
+    case'epilog':{const m=meta();if(m.epilog)modal(m.epilog,[['Ügyek','title'],['Bezár','close']]);break}
     case'title':titleScreen();break;
     case'startcase':startCase(x,y);break;
     case'new':startCase(S?S.case:CASE_IDS[0]);break;
@@ -692,12 +1010,13 @@ function handle(a){
     case'import':{try{const v=JSON.parse(decodeURIComponent(escape(atob($('#imp').value.trim()))));if(v&&v.t){S=v;S.case=S.case||'c1';setCase(S.case,S.variant);upgrade();S.tab=null;render();note('Mentés betöltve.')}}catch(e){note('Ez nem érvényes mentéskód.','bad')}break}
   }
 }
-function upgrade(){if(!S.seenEv){S.seenEv={};Object.keys(S.ev||{}).forEach(k=>S.seenEv[k]=1)}S.loy=S.loy||{};STAFF.forEach(id=>{if(S.loy[id]==null)S.loy[id]=60});S.notes=S.notes||[];S.verd=S.verd||{};S.view=S.view||'loc';S.prev=S.prev||meta().done}
+function upgrade(){if(!S.seenEv){S.seenEv={};Object.keys(S.ev||{}).forEach(k=>S.seenEv[k]=1)}S.loy=S.loy||{};STAFF.forEach(id=>{if(S.loy[id]==null)S.loy[id]=60});S.notes=S.notes||[];S.verd=S.verd||{};S.view=S.view||'loc';S.prev=S.prev||meta().done;smsInit(S);S.phone=null}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b||b.disabled)return;e.preventDefault();handle(b.dataset.a)});
 document.addEventListener('toggle',e=>{const d=e.target;if(d.dataset&&d.dataset.ui&&S){(S.ui=S.ui||{})[d.dataset.ui]=d.open;save()}},true);
 document.addEventListener('keydown',e=>{
   if((e.key==='Enter'||e.key===' ')&&e.target.matches('g[data-a]')){e.preventDefault();handle(e.target.dataset.a)}
   if(e.key==='Escape'&&!$('#modal').hidden&&$('#modal .mbtns [data-a="close"]'))closeModal();
+  else if(e.key==='Escape'&&S&&S.phone){S.phone=null;render()}
 });
 
 const saved=load();
