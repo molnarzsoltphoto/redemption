@@ -16,7 +16,7 @@ Böngészős noir nyomozós játék egy Budapest-szerű városban. Főhős: Mát
 9. **Gyónás** – március
 10. **Túlpart** – május (befejezés)
 
-A 6. ügytől minden ügynek több változata van: indításkor véletlenszerűen dől el, ki a tettes, és a bizonyítékok is ehhez igazodnak. Újrajátszva más lehet a megoldás.
+Az 1. ügynek négy, a 6–10. ügynek két-két változata van: indításkor véletlenszerűen dől el, ki a tettes, és a bizonyítékok (lábnyom, csomó, halálidő, DNS, alibik) is ehhez igazodnak. Minden változatnak saját befejezése van. Újrajátszva más lehet a megoldás. A többi ügy négyváltozatos átírása folyamatban.
 
 A személyes döntések (lányod, apád, Nóra, a stáb lojalitása) átkerülnek a következő ügybe. A mentés a böngészőben tárolódik.
 

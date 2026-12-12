@@ -69,12 +69,17 @@ function advance(m,sleepRate){
     checkPending();checkTimed();checkSms();
   }
   if(S.skip&&!S.ended){const k=S.skip;S.skip=0;advance(k,.12)}
-  if(!sleepRate&&S.fat>=100&&!S.ended)collapse();
+  if(!sleepRate&&!S.ended){
+    if(S.fat>=100)collapse();
+    else if(S.fat>=92&&!S.fw2){S.fw2=1;note('<b>Alig állsz a lábadon.</b> Ha most nem alszol, összeesel, és órákra kiesel.','bad')}
+    else if(S.fat>=80&&!S.fw1){S.fw1=1;note('Leragad a szemed. Nemsokára aludnod kell.','bad')}
+  }
+  if(S.fat<70){S.fw1=0;S.fw2=0}
 }
 function act(m){advance(m*mult())}
 function collapse(){
   advance(360,0.1);S.fat=45;
-  queue('<h2>Elsötétül minden</h2><p>Egyszer csak a padlót látod, közelről. Valaki a nevedet mondja, aztán már nem.</p><p>Hat órával később térsz magadhoz, ugyanott, zsibbadt karral és üres zsebbel a fejedben.</p>');
+  queue('<h2>Összeesel a fáradtságtól</h2><p>Napok óta nem aludtál rendesen. A lábad egyszerűen nem visz tovább: egyszer csak a padlót látod, közelről. Valaki a nevedet mondja, aztán már nem.</p><p>Hat órával később térsz magadhoz, ugyanott, zsibbadt karral. A tested behajtotta, amivel tartoztál neki.</p><p class="mut">Ez csak akkor történik meg, ha a fáradtságod eléri a 100%-ot. Aludj időben: otthon, az irodai kanapén vagy a kocsiban.</p>');
 }
 
 // ---------- napló, értesítés ----------
@@ -663,26 +668,59 @@ function renderHUD(){
 }
 const RIV=[[474,-320],[470,0],[456,80],[468,160],[492,240],[486,320],[478,400],[500,480],[530,560],[548,630],[560,700],[580,1020]];
 function smooth(pts){let d='M'+pts[0].join(' ');for(let i=1;i<pts.length;i++){const a=pts[i-1],b=pts[i];d+=` Q${a[0]} ${a[1]} ${(a[0]+b[0])/2} ${(a[1]+b[1])/2}`}return d+' L'+pts[pts.length-1].join(' ')}
+// ---- élő város: autók, villamos, hajók, ablakfények ----
+function cityLife(nb,roads,river,bridges){
+  const rm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let sd=7;const r=()=>(sd=(sd*9301+49297)%233280)/233280;
+  const beam=nb?(nb===2?.55:.35):.12,win=nb?(nb===2?.85:.6):.25;
+  const mv=(path,dur,beg,rev)=>rm?'':`<animateMotion dur="${dur}s" begin="-${beg}s" repeatCount="indefinite" rotate="auto" path="${path}"${rev?' keyPoints="1;0" keyTimes="0;1" calcMode="linear"':''}/>`;
+  const car=(c)=>`<rect x="-5.5" y="-2.4" width="11" height="4.8" rx="1.6" fill="${c}" stroke="#0b0f12" stroke-width=".6"/><rect x="-1.5" y="-1.9" width="4" height="3.8" rx=".8" fill="#0b0f12" opacity=".55"/><path d="M5.5 -2.4 L28 -9 L28 9 L5.5 2.4Z" fill="url(#lbeam)" opacity="${beam}"/><circle cx="5.4" cy="-1.5" r=".9" fill="#fff3c4"/><circle cx="5.4" cy="1.5" r=".9" fill="#fff3c4"/><circle cx="-5.4" cy="-1.6" r=".8" fill="#ff4a3a"/><circle cx="-5.4" cy="1.6" r=".8" fill="#ff4a3a"/>`;
+  const CC=['#2a3238','#3a2a2a','#2b3346','#40403c','#1f2428','#4a3c2a'];
+  let o=`<defs><linearGradient id="lbeam" x1="0" x2="1"><stop offset="0" stop-color="#fff1c2" stop-opacity=".9"/><stop offset="1" stop-color="#fff1c2" stop-opacity="0"/></linearGradient><radialGradient id="lglow"><stop offset="0" stop-color="#ffd68a" stop-opacity=".9"/><stop offset="1" stop-color="#ffd68a" stop-opacity="0"/></radialGradient></defs>`;
+  // ablakfények
+  for(let i=0;i<46;i++){const x=Math.round(-40+r()*1080),y=Math.round(20+r()*680);if(Math.abs(x-480-(y/700)*60)<60)continue;
+    o+=`<circle cx="${x}" cy="${y}" r="${(1.2+r()*1.4).toFixed(1)}" fill="#ffd68a" opacity="${(win*.6).toFixed(2)}">${rm?'':`<animate attributeName="opacity" values="${(win*.2).toFixed(2)};${win.toFixed(2)};${(win*.35).toFixed(2)}" dur="${(4+r()*9).toFixed(1)}s" begin="-${(r()*9).toFixed(1)}s" repeatCount="indefinite"/>`}</circle>`}
+  // autók az utakon
+  roads.forEach((d,i)=>{const n=i<2?3:2;for(let k=0;k<n;k++){const dur=(16+r()*18).toFixed(1);o+=`<g>${car(CC[(i+k)%CC.length])}${mv(d,dur,(r()*dur).toFixed(1),k%2)}</g>`}});
+  // villamos a körúton
+  [0,1].forEach(i=>{const dur=46+i*8;o+=`<g><rect x="-14" y="-3.2" width="28" height="6.4" rx="2.4" fill="#e6b21f" stroke="#5a4510" stroke-width=".7"/>${[-10,-5,0,5,10].map(x=>`<rect x="${x-1.6}" y="-2" width="3.2" height="4" rx=".6" fill="${nb?'#fff0b8':'#6b5a2c'}"/>`).join('')}${mv(roads[i],dur,(r()*dur).toFixed(1),i)}</g>`});
+  // hidakon átkelő autók
+  bridges.forEach(([x1,y,x2],i)=>{const p=`M${x1} ${y} L${x2} ${y}`;const dur=(5+r()*4).toFixed(1);o+=`<g>${car(CC[i%CC.length])}${mv(p,dur,(r()*dur).toFixed(1),i%2)}</g>`});
+  // hajók a Dunán
+  const boat=(w,c,l)=>`<path d="M${-w} -4 L${w} -4 L${w+5} 0 L${w} 4 L${-w} 4Z" fill="${c}" stroke="#0b0f12" stroke-width=".7"/><rect x="${-w*.5}" y="-2.6" width="${w*.6}" height="5.2" rx="1" fill="#2a3238"/><circle cx="${-w*.3}" cy="0" r="1.1" fill="${l}"/><circle cx="${w*.1}" cy="0" r="1.1" fill="${l}"/><circle cx="${w+4}" cy="0" r="6" fill="url(#lglow)" opacity="${nb?.8:.2}"/>`;
+  o+=`<g>${boat(18,'#3c4650','#ffe2a0')}${mv(river,120,20,0)}</g><g>${boat(26,'#4a3a2c','#ffd27a')}${mv(river,170,90,1)}</g><g>${boat(9,'#d9d3c4','#ffffff')}${mv(river,75,40,0)}</g>`;
+  // futók a budai parton
+  const bank=`M${RIV.map(p=>`${p[0]-40} ${p[1]}`).join(' L')}`;
+  for(let k=0;k<3;k++)o+=`<g><circle r="1.8" fill="#c9d3d6" opacity=".8"/>${mv(bank,(180+r()*80).toFixed(0),(r()*200).toFixed(0),k%2)}</g>`;
+  return o;
+}
 function renderMap(){
   const h=hourOf(S.t),night=h<7||h>=17?(h>=21||h<5?.42:.26):0;
   const buda='M-700 -320 '+RIV.map(p=>`L${p[0]-22} ${p[1]}`).join(' ')+' L-700 1020 Z';
   const narrow=$('.mapwrap').clientWidth<600;
   $('#map').setAttribute('viewBox',narrow?'70 30 880 660':'0 0 1000 700');
   const hills=[[150,140,110],[260,330,90],[120,470,120],[300,560,80],[60,260,70]].map(([x,y,r])=>[0,1,2].map(k=>`<ellipse cx="${x}" cy="${y}" rx="${r-k*28}" ry="${(r-k*28)*.7}" class="ctr"/>`).join('')).join('');
-  const bridges=[175,300,382,470,560].map(y=>{const p=RIV.reduce((a,b)=>Math.abs(b[1]-y)<Math.abs(a[1]-y)?b:a);return`<line x1="${p[0]-42}" y1="${y}" x2="${p[0]+42}" y2="${y}" class="bridge"/>`}).join('');
-  const roads=['M488 170 Q705 245 690 360 Q665 485 522 548','M505 40 Q880 200 830 420 Q770 610 610 692','M492 300 L960 240','M488 384 L990 430','M512 472 L900 660','M700 0 L760 700','M430 170 Q300 200 160 120','M440 385 Q300 380 120 470','M465 520 Q380 600 260 690'].map(d=>`<path d="${d}" class="road"/>`).join('');
+  const bridgeL=[175,300,382,470,560].map(y=>{const p=RIV.reduce((a,b)=>Math.abs(b[1]-y)<Math.abs(a[1]-y)?b:a);return[p[0]-42,y,p[0]+42]});
+  const bridges=bridgeL.map(([x1,y,x2])=>`<line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" class="bridge"/>`).join('');
+  const roadD=['M488 170 Q705 245 690 360 Q665 485 522 548','M505 40 Q880 200 830 420 Q770 610 610 692','M492 300 L960 240','M488 384 L990 430','M512 472 L900 660','M700 0 L760 700','M430 170 Q300 200 160 120','M440 385 Q300 380 120 470','M465 520 Q380 600 260 690'];
+  const roads=roadD.map(d=>`<path d="${d}" class="road"/>`).join('');
   const pins=Object.entries(L).filter(([id,l])=>visible(l)||id===S.loc).map(([id,l])=>{
     const cur=id===S.loc,closed=isClosed(l,h),tm=cur?'itt vagy':travelMin(S.loc,id)+' perc';
     const left=!!l.la,nm=narrow?l.m:l.n;
     return`<g class="pin${cur?' cur':''}${closed?' closed':''}${l.crime?' crime':''}" data-a="go:${id}" transform="translate(${l.x} ${l.y})" tabindex="0" role="button" aria-label="${esc(l.n)}, ${tm}">
-      <circle r="24" class="hit"/>${cur?'<circle r="15" class="ring"/>':''}<circle r="8" class="dot"/>
+      <circle r="24" class="hit"/>${cur?'<circle r="15" class="ring"/>':''}${l.crime||(l.hs&&l.hs.some(x=>/holttest|áldozat/i.test(x.l||"")))?'<g class="siren"><circle cx="-9" cy="-15" r="6" class="hb"/><circle cx="1" cy="-15" r="6" class="hr"/><circle cx="-9" cy="-15" r="3" class="sb"/><circle cx="1" cy="-15" r="3" class="sr"/></g>':''}<circle r="8" class="dot"/>
       <text x="${left?-16:16}" y="-2" text-anchor="${left?'end':'start'}" class="lbl">${esc(nm)}</text>
       ${narrow?'':`<text x="${left?-16:16}" y="15" text-anchor="${left?'end':'start'}" class="sub">${closed?'zárva · ':''}${tm}</text>`}</g>`}).join('');
-  $('#map').innerHTML=`<rect x="-700" y="-320" width="2400" height="1340" class="pest"/><path d="${buda}" class="buda"/>${hills}${roads}
+  const svg=$('#map');
+  if(!svg.querySelector('.gbase'))svg.innerHTML='<g class="gbase"></g><g class="gnight"></g><g class="glife"></g><g class="gpins"></g>';
+  svg.querySelector('.gbase').innerHTML=`<rect x="-700" y="-320" width="2400" height="1340" class="pest"/><path d="${buda}" class="buda"/>${hills}${roads}
   <path d="${smooth(RIV)}" class="river"/><path d="${smooth(RIV.map(p=>[p[0]-8,p[1]]))}" class="glint"/>
   <ellipse cx="465" cy="118" rx="13" ry="50" class="island"/>${bridges}
-  <text x="150" y="660" class="area">Buda</text><text x="860" y="580" class="area">Pest</text>
-  <rect x="-700" y="-320" width="2400" height="1340" fill="#05080a" opacity="${night}" pointer-events="none"/>${CASE.snow?'<rect x="-700" y="-320" width="2400" height="1340" fill="#cfd8dc" opacity=".05" pointer-events="none"/>':''}${pins}`;
+  <text x="150" y="660" class="area">Buda</text><text x="860" y="580" class="area">Pest</text>`;
+  svg.querySelector('.gnight').innerHTML=`<rect x="-700" y="-320" width="2400" height="1340" fill="#05080a" opacity="${night}" pointer-events="none"/>${CASE.snow?'<rect x="-700" y="-320" width="2400" height="1340" fill="#cfd8dc" opacity=".05" pointer-events="none"/>':''}`;
+  const nb=night>.3?2:night>0?1:0,lk=S.case+'|'+nb;
+  if(svg.dataset.life!==lk){svg.dataset.life=lk;svg.querySelector('.glife').innerHTML=cityLife(nb,roadD,smooth(RIV),bridgeL)}
+  svg.querySelector('.gpins').innerHTML=pins;
 }
 function peopleHere(){return Object.entries(P).filter(([,p])=>p.loc===S.loc&&visible(p))}
 function renderLoc(){

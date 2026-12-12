@@ -57,6 +57,10 @@ nav .casebtn{margin-left:auto;color:var(--mut);font-weight:500}
 @keyframes ping{0%{transform:scale(.7);opacity:1}100%{transform:scale(1.9);opacity:0}}
 .pin.cur .dot{fill:var(--red)}
 .pin.crime .dot{stroke:var(--red);stroke-width:3.5}
+.siren .sb,.siren .hb{fill:#3d7dff}.siren .sr,.siren .hr{fill:#ff3b30}.siren .hb,.siren .hr{opacity:.25}
+.siren .sb{animation:sbl 1.1s steps(1) infinite}.siren .sr{animation:srl 1.1s steps(1) infinite}.siren .hb{animation:sbh 1.1s steps(1) infinite}.siren .hr{animation:srh 1.1s steps(1) infinite}
+@keyframes sbl{0%{opacity:1}50%{opacity:.12}}@keyframes srl{0%{opacity:.12}50%{opacity:1}}@keyframes sbh{0%{opacity:.35}50%{opacity:0}}@keyframes srh{0%{opacity:0}50%{opacity:.35}}
+@media(prefers-reduced-motion:reduce){.siren *{animation:none}}
 .pin.closed .dot{fill:#4d5659}
 .pin .lbl{font:700 19px var(--cond);fill:var(--ink);paint-order:stroke;stroke:#05080a;stroke-width:5px;stroke-linejoin:round;letter-spacing:.01em}
 .pin .sub{font:500 14px var(--ui);fill:#93a0a4;paint-order:stroke;stroke:#05080a;stroke-width:4px;stroke-linejoin:round}
