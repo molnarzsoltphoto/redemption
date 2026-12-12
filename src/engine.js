@@ -388,7 +388,7 @@ function finish(k,s){
   else if(k==='multi'){title=CASE.end.title?CASE.end.title(S,API):'Ügy lezárva';body=CASE.end.multi(S,API)}
   else{title=k==='win'?'Ügy lezárva':'Rossz ember';body=k==='win'?CASE.end.win(S,API):(CASE.end.wrong[s]||'')}
   const gr=grade();
-  const m=meta();m.done[S.case]={res:k,g:gr.g,t:Date.now()};
+  const m=meta();m.done[S.case]={res:k,g:gr.g,t:Date.now(),v:S.variant||null};
   const ekey=(S.variant?S.variant+'|':'')+k+'|'+Object.entries(S.verd).map(([v,x])=>v+':'+x.s).sort().join(',')+(CASE.endKey?'|'+CASE.endKey(S):'');
   m.endings=m.endings||{};const el=(m.endings[S.case]=m.endings[S.case]||[]);
   const elabel=title+(Object.keys(S.verd).length?' — vád: '+[...new Set(Object.values(S.verd).map(x=>CASE.suspects[x.s].short))].join(', '):'')+(CASE.endLabel?' · '+CASE.endLabel(S):'');
