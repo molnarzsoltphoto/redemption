@@ -636,9 +636,11 @@ function epilogue2(m){
   if(f.bence_halott)t+='<p>Bence sárga cetlije még mindig ott van az asztalán. Minden novemberben virágot viszel a sírjára, egyedül, korán reggel, hogy senki ne lásson.</p>';
   else t+=`<p>Bence elvégzi a tiszti akadémiát. ${loyAvg>=55?'Az első saját ügyét megoldja, és este felhív, csak hogy elmondja. Nem tudsz mit mondani. Ő tudja, mit jelent a csend.':'Egy másik osztályra kéri magát. Az ajtóban kezet nyújt. Ennyi.'}</p>`;
   // józanság
-  if(sober&&f.sanyi_szponzor)t+='<p>Hétszázharminc napja nem iszol. Sanyival minden szerda este a Szent Vince alagsorában ülsz, és egy idő után már te vagy az, akinek az újak a kezét szorítják a gyűlés végén. Egyszer egy fiatal rendőr ül be hátulra. Felismered a remegő kezét. Melléülsz.</p>';
+  const sanyiEl=v==='c'&&(res==='win'||res==='multi');
+  if(sober&&sanyiEl)t+='<p>Hétszázharminc napja nem iszol. Minden szerda este a Szent Vince alagsorában ülsz, Sanyi széke mellett, ami üres. A fiatal plébános minden héten kirakja. Egyszer levelet kapsz a börtönből, egyetlen mondattal: <i>„Hány napja, testvér?”</i> Visszaírod a számot. Többet nem ír.</p>';
+  else if(sober&&f.sanyi_szponzor)t+='<p>Hétszázharminc napja nem iszol. Sanyival minden szerda este a Szent Vince alagsorában ülsz, és egy idő után már te vagy az, akinek az újak a kezét szorítják a gyűlés végén. Egyszer egy fiatal rendőr ül be hátulra. Felismered a remegő kezét. Melléülsz.</p>';
   else if(sober)t+='<p>Nem iszol. Nem könnyű, és nem is lesz az. A hűtőben ásványvíz áll a pálinka helyén. Néha kinyitod, és sokáig nézed a hideg fényt.</p>';
-  else if(relapse)t+='<p>Kétszer csúszol vissza. Egyszer egy temetés után, egyszer minden ok nélkül, egy kedd este. Mindkétszer visszamész a gyűlésre. Sanyi nem kérdez semmit, csak helyet csinál maga mellett.</p>';
+  else if(relapse)t+='<p>Kétszer csúszol vissza. Egyszer egy temetés után, egyszer minden ok nélkül, egy kedd este. Mindkétszer visszamész a gyűlésre. '+(sanyiEl?'Sanyi széke üres. Valaki más csinál helyet maga mellett.':'Sanyi nem kérdez semmit, csak helyet csinál maga mellett.')+'</p>';
   else if(drinks>=30)t+='<p>Iszol. Az orvos a májadról beszél, számokkal, amiket nem jegyzel meg. Laci egy este nem tölt többet. „Elég, Dénes.” Kimész az esőbe, és a sarkon a nonstopban veszel egy üveget. Reggel nem emlékszel, hogyan értél haza.</p>';
   else t+='<p>Iszol, de kevesebbet. Ezt mondod magadnak. Egy fröccs a Hordóban, egy kupica otthon. A remegés a kezedben néha már délelőtt jön. Senkinek nem mutatod meg.</p>';
   // Lili
